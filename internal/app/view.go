@@ -104,6 +104,9 @@ func newSizes(drawerOpen *ui.Animated) *sizes {
 	})
 	z.keys = ui.NewMemo(func() keyGrid {
 		perRow, size := keyLayout(z.room.Get())
+		if z.shape.Get() == boardSideBySide {
+			size = min(size, sideMaxKey)
+		}
 		return keyGrid{perRow, size}
 	})
 	return z

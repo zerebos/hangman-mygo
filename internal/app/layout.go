@@ -7,12 +7,19 @@ const (
 	maxKey = 46
 	minKey = 32
 	keyGap = 6
+	// sideMaxKey is the largest key on a side-by-side board. Its page runs
+	// out of height before width, so the keys stay small enough for the
+	// actions to fit under the longest word.
+	sideMaxKey = 33
 	// cellW and cellH are one character of the word, which is the largest
 	// text in the window because it is the puzzle.
 	cellW   = 44
 	cellH   = 52
 	wordGap = 10
 	ruleH   = 3
+	// ruleGap is between a letter and its rule. It shrinks with the word, as
+	// the rest of the cell does.
+	ruleGap = 6
 	// minWordScale is the smallest the word shrinks to fit on one line,
 	// before it wraps instead.
 	minWordScale = 0.6

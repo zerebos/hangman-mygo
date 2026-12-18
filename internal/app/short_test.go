@@ -38,14 +38,12 @@ func TestTheGallowsColumnStaysWithinItsBounds(t *testing.T) {
 	}
 }
 
-// fits reports whether what is named s shows on the page. Its accessible
-// bounds are cut to the page, so this checks that some of it shows, and
-// not that all of it does.
+// fits reports whether what is named s is on the page, whole: a button's
+// box, not only its label.
 func fits(t *testing.T, tt *ui.Tester, w, h float32, s string) {
 	t.Helper()
-	n, ok := tt.AccessNamed(s)
-	r := n.Bounds
-	if !ok || n.Offscreen || r.W <= 0 || r.H <= 0 {
+	r, ok := tt.Find(s)
+	if !ok {
 		t.Errorf("%vx%v: no %q", w, h, s)
 		return
 	}

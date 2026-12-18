@@ -279,7 +279,7 @@ func (a *App) wordCell(index int, cell game.Cell, n int, scale *ui.Memo[float32]
 	}
 	face := s.Of(glyph, s.Height(func() float32 { return cellH * scale.Get() }),
 		s.FontSize(func() float32 { return 40 * scale.Get() }))
-	ui.Column().Style(s.Width(width), s.Align(s.Center), s.Gap(6)).Children(func() {
+	ui.Column().Style(s.Width(width), s.Align(s.Center), s.Gap(func() float32 { return ruleGap * scale.Get() })).Children(func() {
 		// A revealed glyph is a new element rather than the hidden one with
 		// new text, because a shared element flies only as it appears. A
 		// glyph the last guess revealed flies in from its key; the answer
