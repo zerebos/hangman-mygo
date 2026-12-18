@@ -106,6 +106,18 @@ type App struct {
 	drawerOpen *ui.Animated
 	// confirmReset is whether the Reset stats question is up.
 	confirmReset *ui.Signal[bool]
+	// points are the points of the word just won, on their way into the
+	// Score chip, and landings counts the times they arrived, so the chip
+	// pops once for each. pointsTimer stops the timer that moves them on.
+	points      *ui.Signal[pointsFlight]
+	landings    *ui.Signal[int]
+	pointsTimer func()
+	// best is a record streak waiting for its moment in the Best chip, and
+	// bestPops counts the moments, so the chip pops once for each. bestTimer
+	// stops the timer of the moment.
+	best      *ui.Signal[bestMoment]
+	bestPops  *ui.Signal[int]
+	bestTimer func()
 	// deal counts the words dealt, so the word on the board has a fresh
 	// identity each time and the old one slides away as the new one comes.
 	deal int
@@ -136,7 +148,9 @@ func New(s settings.Settings, opts Options) *App {
 	// that was refused is not written back out by the next theme toggle.
 	s.InFlight = saveMatch(g, session)
 	a := &App{opts: opts, settings: s, game: g, session: session, gaveUpFrom: -1,
-		window: ui.NewSignal[Window](nil), showStats: ui.NewSignal(false), confirmReset: ui.NewSignal(false)}
+		window: ui.NewSignal[Window](nil), showStats: ui.NewSignal(false), confirmReset: ui.NewSignal(false),
+		points: ui.NewSignal(pointsFlight{}), landings: ui.NewSignal(0),
+		best: ui.NewSignal(bestMoment{}), bestPops: ui.NewSignal(0)}
 	a.view = ui.NewStore(snapshot(a))
 	return a
 }
@@ -146,6 +160,8 @@ func New(s settings.Settings, opts Options) *App {
 // included, because a notice or a clue is on screen too.
 func (a *App) publish() {
 	a.view.Set(snapshot(a))
+	a.followPoints()
+	a.followBest()
 	if len(a.announcement) == 0 {
 		return
 	}
@@ -200,7 +216,11 @@ func (a *App) guess(letter rune) {
 	if out.Word != game.InPlay {
 		a.say(wordEndSaid(a.game, earned, false))
 	}
+	if out.Word == game.Won && earned > 0 {
+		a.sendPoints(earned)
+	}
 	if best := a.session.Stats().BestStreak; isNewBest(bestBefore, best) {
+		a.holdBest(bestBefore, best)
 		a.play(sounds.Wood.NewBest(), newBestDelay)
 		a.say(newBestSaid(best))
 	}

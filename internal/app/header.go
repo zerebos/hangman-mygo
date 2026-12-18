@@ -56,9 +56,9 @@ func (a *App) header() {
 // chips is the scoreboard: the match's score, the streaks and the word.
 func (a *App) chips() {
 	ui.Row().Style(s.Gap(8)).Children(func() {
-		chip("Score", a.view.Select(func(v *shown) string { return fmt.Sprint(v.MatchPoints) }), s.Palette.Text)
+		a.scoreChip()
 		chip("Streak", a.view.Select(func(v *shown) string { return fmt.Sprint(v.Stats.Streak) }), s.Palette.Success)
-		chip("Best", a.view.Select(func(v *shown) string { return fmt.Sprint(v.Stats.BestStreak) }), bestBlue)
+		a.bestChip()
 		chip("Word", a.view.Select(func(v *shown) string { return fmt.Sprintf("%d/%d", v.WordNumber, v.TotalWords) }),
 			s.Palette.TextMuted)
 	})

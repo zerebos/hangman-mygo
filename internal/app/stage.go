@@ -469,6 +469,7 @@ func (a *App) result() {
 		return gameLost
 	})
 	matchOver := a.view.Select(func(v *shown) bool { return v.MatchOver })
+	deal := a.view.Select(func(v *shown) int { return v.Deal })
 	taught := a.view.Select(func(v *shown) bool { return v.KeysTaught })
 	ui.Column().Style(s.Width(func() float32 { k := a.sizes.keys.Get(); return rowWidth(k.perRow, k.size) }),
 		s.Gap(14), s.Padding(18, 22), s.Radius(14), s.BorderWidth(1),
@@ -477,6 +478,9 @@ func (a *App) result() {
 		ui.Column().Style(s.Gap(4)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
 				ui.Text(headline).Style(s.FontSize(20), bold, s.TextColor(tone))
+				ui.Show(func() bool { f := a.points.Get(); return won.Get() && f.points > 0 && f.deal == deal.Get() }, func() {
+					a.pointsPill(tone)
+				})
 			})
 			ui.Text(a.view.Select(func(v *shown) string { return "The word was " + v.Word }))
 		})

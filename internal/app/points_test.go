@@ -1,5 +1,3 @@
-//go:build ignore
-
 package app
 
 import (
@@ -12,29 +10,19 @@ import (
 	"github.com/zerebos/hangman-mygo/internal/settings"
 )
 
-func TestThePointsSitInTheCardThenFlyThenLand(t *testing.T) {
-	start := time.Unix(1000, 0)
-	f := pointsFlight{points: 140, total: 140}
-	if got := f.phase(start); got != pointsInCard {
-		t.Errorf("before a frame has seen them: %v", got)
-	}
-	f.start = start
+func TestTheChipLeavesOutOnlyThePointsOnTheirWay(t *testing.T) {
 	for _, tc := range []struct {
-		after time.Duration
-		want  pointsPhase
+		phase pointsPhase
+		want  uint32
 	}{
-		{0, pointsInCard},
-		{pointsHold - time.Millisecond, pointsInCard},
-		{pointsHold, pointsFlying},
-		{pointsHold + pointsTravel - time.Millisecond, pointsFlying},
-		{pointsHold + pointsTravel, pointsLanded},
+		{pointsNone, 140},
+		{pointsInCard, 100},
+		{pointsFlying, 100},
+		{pointsLanded, 140},
 	} {
-		if got := f.phase(start.Add(tc.after)); got != tc.want {
-			t.Errorf("after %v: %v, want %v", tc.after, got, tc.want)
+		if got := shownScore(pointsFlight{points: 40, phase: tc.phase}, 140); got != tc.want {
+			t.Errorf("phase %v: the chip shows %d, want %d", tc.phase, got, tc.want)
 		}
-	}
-	if got := (pointsFlight{}).phase(start); got != pointsNone {
-		t.Errorf("no points: %v", got)
 	}
 }
 
@@ -44,7 +32,7 @@ func TestTheScoreTakesTheWordsPointsAsTheyLand(t *testing.T) {
 	a, tt, _ := tester(t, settings.Settings{})
 	winWord(a, tt)
 	total := a.session.MatchPoints()
-	label := a.points.label()
+	label := a.points.Peek().label()
 	if total == 0 || label != fmt.Sprintf("+%d", total) {
 		t.Fatalf("score %d, points %q", total, label)
 	}
@@ -53,19 +41,39 @@ func TestTheScoreTakesTheWordsPointsAsTheyLand(t *testing.T) {
 		t.Errorf("in the card: texts %q", tt.Texts())
 	}
 	tt.Advance(pointsHold/2 + pointsTravel/2)
-	if a.pointsNow != pointsFlying || shows(tt, fmt.Sprint(total)) {
-		t.Errorf("on the way: phase %v, texts %q", a.pointsNow, tt.Texts())
+	if p := a.points.Peek().phase; p != pointsFlying || shows(tt, fmt.Sprint(total)) {
+		t.Errorf("on the way: phase %v, texts %q", p, tt.Texts())
 	}
 	tt.Advance(pointsTravel)
-	if a.pointsNow != pointsLanded || a.landings != 1 || !shows(tt, fmt.Sprint(total)) {
-		t.Errorf("landed: phase %v, landings %d, texts %q", a.pointsNow, a.landings, tt.Texts())
+	if p := a.points.Peek().phase; p != pointsLanded || a.landings.Peek() != 1 || !shows(tt, fmt.Sprint(total)) {
+		t.Errorf("landed: phase %v, landings %d, texts %q", p, a.landings.Peek(), tt.Texts())
 	}
 	tt.Advance(2 * time.Second)
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Error("the chip kept asking for frames once the points had landed")
 	}
-	if a.landings != 1 {
-		t.Errorf("the chip popped %d times for one word", a.landings)
+	if n := a.landings.Peek(); n != 1 {
+		t.Errorf("the chip popped %d times for one word", n)
+	}
+}
+
+// The copy flies from the card up to the chip rather than appearing there:
+// a quarter of the way, it is between the two.
+func TestThePointsFlyFromTheCardToTheChip(t *testing.T) {
+	a, tt, _ := tester(t, settings.Settings{})
+	winWord(a, tt)
+	label := a.points.Peek().label()
+	tt.Advance(pointsHold / 2)
+	card, ok := tt.Find(label)
+	if !ok {
+		t.Fatalf("no %q in the card", label)
+	}
+	score, _ := tt.Find("Score")
+	tt.Advance(pointsHold/2 + pointsTravel/4)
+	// The header comes first, so this is the copy, not the card's points.
+	copy, _ := tt.Find(label)
+	if copy.Y >= card.Y-20 || copy.Y <= score.Y+score.H {
+		t.Errorf("a quarter of the way, the copy is at %+v, from the card at %+v to the chip at %+v", copy, card, score)
 	}
 }
 
@@ -74,13 +82,13 @@ func TestTheScoreTakesTheWordsPointsAsTheyLand(t *testing.T) {
 func TestTheCardKeepsThePointsAfterTheyFly(t *testing.T) {
 	a, tt, _ := tester(t, settings.Settings{})
 	winWord(a, tt)
-	label := a.points.label()
+	label := a.points.Peek().label()
 	tt.Advance(pointsHold + pointsTravel/2)
-	if n := countText(tt, label); n != 2 {
+	if n := count(tt, label); n != 2 {
 		t.Errorf("on the way: %d copies of %q, want the card's and the flight's", n, label)
 	}
 	tt.Advance(pointsTravel + time.Second)
-	if n := countText(tt, label); n != 1 {
+	if n := count(tt, label); n != 1 {
 		t.Errorf("landed: %d copies of %q, want the card's", n, label)
 	}
 	tt.Key(0, ui.KeyEnter)
@@ -90,17 +98,6 @@ func TestTheCardKeepsThePointsAfterTheyFly(t *testing.T) {
 	}
 }
 
-// countText is how many of the view's texts are exactly s.
-func countText(tt *ui.Tester, s string) int {
-	n := 0
-	for _, text := range tt.Texts() {
-		if text == s {
-			n++
-		}
-	}
-	return n
-}
-
 // Enter during the hold deals the next word, and the points leave the card
 // at once instead of leaving with it.
 func TestTheNextWordSendsThePointsOnTheirWay(t *testing.T) {
@@ -108,27 +105,29 @@ func TestTheNextWordSendsThePointsOnTheirWay(t *testing.T) {
 	winWord(a, tt)
 	tt.Advance(100 * time.Millisecond)
 	tt.Key(0, ui.KeyEnter)
-	if a.pointsNow != pointsFlying {
-		t.Errorf("after Enter the points are %v", a.pointsNow)
+	if p := a.points.Peek().phase; p != pointsFlying {
+		t.Errorf("after Enter the points are %v", p)
 	}
 	tt.Advance(pointsTravel + 100*time.Millisecond)
-	if a.pointsNow != pointsLanded || a.landings != 1 {
-		t.Errorf("phase %v, landings %d", a.pointsNow, a.landings)
+	if p := a.points.Peek().phase; p != pointsLanded || a.landings.Peek() != 1 {
+		t.Errorf("phase %v, landings %d", p, a.landings.Peek())
 	}
 }
 
 // A new match starts the score over, so the points of the last one are
-// dropped rather than taken off a score that no longer has them.
+// dropped rather than taken off a score that no longer has them, and the
+// timer that would move them on is stopped.
 func TestANewMatchDropsThePointsOnTheirWay(t *testing.T) {
 	a, tt, _ := tester(t, settings.Settings{})
 	winWord(a, tt)
 	a.setDifficulty(a.game.Difficulty() + 1)
 	tt.Frame()
-	if a.points.points != 0 || a.pointsNow != pointsNone {
-		t.Errorf("points %+v, phase %v", a.points, a.pointsNow)
+	if f := a.points.Peek(); f != (pointsFlight{}) {
+		t.Errorf("points %+v", f)
 	}
-	if got := a.shownScore(a.pointsNow, false); got != 0 {
-		t.Errorf("the new match shows a score of %d", got)
+	tt.Advance(3 * time.Second)
+	if a.landings.Peek() != 0 {
+		t.Error("points the new match dropped landed in its chip")
 	}
 }
 
@@ -136,11 +135,45 @@ func TestANewMatchDropsThePointsOnTheirWay(t *testing.T) {
 // chip has them at once.
 func TestReducedMotionKeepsThePointsInTheCard(t *testing.T) {
 	a, tt, _ := tester(t, settings.Settings{})
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.SetReduceMotion(true)
 	winWord(a, tt)
 	total := a.session.MatchPoints()
-	tt.Advance(3 * time.Second)
-	if !shows(tt, a.points.label()) || !shows(tt, fmt.Sprint(total)) {
+	tt.Frame()
+	if !shows(tt, a.points.Peek().label()) || !shows(tt, fmt.Sprint(total)) {
 		t.Errorf("texts %q", tt.Texts())
+	}
+	tt.Advance(3 * time.Second)
+	if a.landings.Peek() != 0 {
+		t.Error("the chip popped with less motion")
+	}
+}
+
+// The Score chip swells as the points land, and the Best chip as it takes
+// a new record. Checked part way, because a chip that never popped looks
+// the same at rest.
+func TestTheChipsPopAsSomethingLandsInThem(t *testing.T) {
+	a, tt, _ := onAStreak(t, 2, 2)
+	tt.Frame()
+	width := func(s string) float32 {
+		r, ok := tt.Find(s)
+		if !ok {
+			t.Fatalf("no %q", s)
+		}
+		return r.W
+	}
+	score, best := width("Score"), width("Best")
+	winWord(a, tt)
+	// The pop is at its fullest 90 ms in (chipPop).
+	tt.Advance(newBestDelay + 90*time.Millisecond)
+	if got := width("Best"); got < best*1.08 {
+		t.Errorf("the Best chip is %v wide as it takes the record, %v at rest", got, best)
+	}
+	tt.Advance(pointsHold + pointsTravel - newBestDelay)
+	if got := width("Score"); got < score*1.08 {
+		t.Errorf("the Score chip is %v wide as the points land, %v at rest", got, score)
+	}
+	tt.Advance(time.Second)
+	if got := width("Score"); got != score {
+		t.Errorf("the Score chip is %v wide once it has popped, %v before", got, score)
 	}
 }
