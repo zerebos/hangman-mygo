@@ -31,6 +31,12 @@ go tool mygo build
 The icon is [`design/icon/icon.png`](design/icon), named in `mygo.json` and built by
 `design/icon/build.py`.
 
+Pushing a tag such as `v0.2.0` builds the apps for Windows, macOS and Linux
+and uploads them to a draft release of that tag
+([`.github/workflows/release.yml`](.github/workflows/release.yml)), which is
+published from the Releases page. The apps are not signed with a paid
+certificate, so macOS and Windows ask the player to confirm the first launch.
+
 No system libraries are needed on any platform, and the sound works out of
 the box, unlike the gpui version, where sound was an opt-in cargo feature.
 
