@@ -3,23 +3,9 @@ package app
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
-
-// Window is what the header's own window controls need from the window.
-// *mygo.Window has all of it.
-type Window interface {
-	Minimize()
-	Maximize()
-	Unmaximize()
-	IsMaximized() bool
-	Close()
-}
-
-// SetWindow gives the view the window to draw controls for, once it exists.
-// Without one (on macOS, where the system's traffic lights stay, and in
-// tests) the header draws none.
-func (a *App) SetWindow(w Window) { a.window = w }
 
 // controlW is how wide each window control is, as Windows draws its own.
 const controlW = 46
@@ -36,40 +22,55 @@ func thin(shapes string) *ui.SVG {
 	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">` + shapes + `</svg>`))
 }
 
+// controlHover is how quickly a window control takes its hover colors.
+var controlHover = ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 90 * time.Millisecond}, Colors: true})
+
 // windowControls draws minimize, maximize and close at the header's full
-// height, in place of the system's shorter ones. Maximize is marked as the
-// window's maximize button, so Windows 11 shows its snap layouts over it.
-func (a *App) windowControls(c *ui.Context, p palette, height float32) {
-	w := a.window
-	if w == nil {
-		return
-	}
-	control := func(key, label string, icon *ui.SVG, hover, hoverText ui.Color) ui.Element {
-		b := ui.ButtonBase(c.Key(key)).Label(label).Width(controlW).Height(height).Center().TextColor(p.Text)
-		if b.Hovered() {
-			b.Background(hover).TextColor(hoverText)
+// height, in place of the system's shorter ones, once the window is set
+// (SetWindow). Maximize is marked as the window's maximize button, so
+// Windows 11 shows its snap layouts over it.
+func (a *App) windowControls(height func() float32) {
+	ui.DynamicOn(a.window.Get, func(w Window) {
+		if w == nil {
+			return
 		}
-		b.Transition(ui.ElementTransition{Colors: true, Duration: 90 * time.Millisecond})
-		return b.Children(func() { ui.Icon(c, icon).FontSize(16) })
-	}
-	ui.Row(c).Height(height).Children(func() {
-		if control("minimize", "Minimize", iconMinimize, p.SurfaceHover, p.Text).Clicked() {
-			w.Minimize()
-		}
-		maximized := w.IsMaximized()
-		label, icon := "Maximize", iconMaximize
-		if maximized {
-			label, icon = "Restore", iconRestore
-		}
-		if control("maximize", label, icon, p.SurfaceHover, p.Text).MaximizeButton().Clicked() {
-			if maximized {
-				w.Unmaximize()
-			} else {
-				w.Maximize()
-			}
-		}
-		if control("close", "Close", iconShut, ui.Hex("#c42b1c"), ui.Hex("#ffffff")).Clicked() {
-			w.Close()
-		}
+		// Whether the window is maximized changes its size, so it is asked
+		// again whenever the size changes, however it was maximized.
+		maximized := ui.NewSignal(w.IsMaximized())
+		size := a.ctx.Size()
+		ui.Watch(size.Get, func(ui.Size, ui.Size) { maximized.Set(w.IsMaximized()) })
+
+		ui.Row().Style(s.Height(height)).Children(func() {
+			windowControl("Minimize", iconMinimize, height, s.Palette.SurfaceHover, s.Palette.Text).OnClick(w.Minimize)
+			windowControl(func() string {
+				if maximized.Get() {
+					return "Restore"
+				}
+				return "Maximize"
+			}, func() *ui.SVG {
+				if maximized.Get() {
+					return iconRestore
+				}
+				return iconMaximize
+			}, height, s.Palette.SurfaceHover, s.Palette.Text).MaximizeButton().OnClick(func() {
+				if w.IsMaximized() {
+					w.Unmaximize()
+				} else {
+					w.Maximize()
+				}
+				maximized.Set(w.IsMaximized())
+			})
+			windowControl("Close", iconShut, height, s.Hex("#c42b1c"), s.Hex("#ffffff")).OnClick(w.Close)
+		})
+	})
+}
+
+// windowControl is one window control, which takes hover and hoverText as
+// the pointer comes over it.
+func windowControl[L ui.StringValue, I ui.SVGValue](label L, icon I, height func() float32, hover, hoverText s.Color) ui.Element {
+	return ui.ButtonBase().Label(label).Style(s.Width(controlW), s.Height(height),
+		s.Align(s.Center), s.Justify(s.Center), s.TextColor(s.Palette.Text),
+		s.Hover(s.Background(hover), s.TextColor(hoverText)), controlHover).Children(func() {
+		ui.Icon(icon).Style(s.FontSize(16))
 	})
 }

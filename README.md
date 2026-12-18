@@ -7,6 +7,10 @@ itself a port of [`zerebos/Hangman`](https://github.com/zerebos/Hangman), a
 the same; the interface was rethought around what mygo does well, which is
 making every change move, and the sound was made anew.
 
+It is written for mygo 1.0, whose view is made once: what the window shows
+follows the game through signals, so a guess updates only the parts it
+changed, and a window at rest costs next to nothing.
+
 ## Building and running
 
 You need Go 1.27.3 or later; `go` fetches that toolchain on its own if yours
@@ -26,6 +30,12 @@ go tool mygo build
 
 The icon is [`design/icon/icon.png`](design/icon), named in `mygo.json` and built by
 `design/icon/build.py`.
+
+Pushing a tag such as `v0.2.0` builds the apps for Windows, macOS and Linux
+and uploads them to a draft release of that tag
+([`.github/workflows/release.yml`](.github/workflows/release.yml)), which is
+published from the Releases page. The apps are not signed with a paid
+certificate, so macOS and Windows ask the player to confirm the first launch.
 
 No system libraries are needed on any platform, and the sound works out of
 the box, unlike the gpui version, where sound was an opt-in cargo feature.
@@ -192,7 +202,7 @@ real game could have reached is thrown away and a fresh one dealt.
 | [`internal/stats`](internal/stats) | Points, streaks and the lifetime tally. |
 | [`internal/settings`](internal/settings) | `settings.json`: the theme, the difficulty, the stats and the match in flight. |
 | [`internal/gallows`](internal/gallows) | The gallows drawing as plain polylines. |
-| [`internal/app`](internal/app) | The window: its state and actions (`app.go`), the rules it reads (`rules.go`), and the view, split by part of the window (`view.go`, `header.go`, `stage.go`, `drawer.go`, `summary.go`, `drawing.go`, `confetti.go`, `controls.go`, `motion.go`). |
+| [`internal/app`](internal/app) | The window: its state and actions (`app.go`), the rules it reads (`rules.go`), what the view shows of the game after each action (`shown.go`), the keyboard (`keys.go`), and the view, split by part of the window (`view.go`, `header.go`, `stage.go`, `drawer.go`, `summary.go`, `drawing.go`, `confetti.go`, `controls.go`, `points.go`, `best.go`, `themefade.go`, `motion.go`). |
 | [`internal/sounds`](internal/sounds) | The sound cues, synthesized as samples. |
 | [`assets`](assets) | The four bundled word packs, embedded in the binary. |
 | `main.go` | Opens the window. What differs between desktops and browsers (where the settings go, the file dialog, the window controls, whether the device is touch-first) is in `platform_desktop.go` and `platform_web.go`, chosen by build tag. |
@@ -203,10 +213,11 @@ too, through mygo's `ui.Tester`, which clicks, types and advances a clock of
 its own, so the animations are tested part way as well as at rest.
 
 To look at the window without opening it, render states and moments part way
-through animations to PNGs:
+through animations to PNGs. Give an absolute path, because tests run in
+`internal/app`:
 
 ```sh
-HANGMAN_SHOTS=./shots go test ./internal/app -run 'TestShots|TestGallowsFrames'
+HANGMAN_SHOTS=$PWD/shots go test ./internal/app -run 'TestShots|TestGallowsFrames'
 ```
 
 ## Differences from hangman-gpui

@@ -13,10 +13,10 @@ import (
 // openStats opens the stats drawer on a window of w by h, once anything the
 // resize set moving has settled, and says where the A key was before and
 // after.
-func openStats(t *testing.T, w, h int) (a *App, tt *ui.Tester, before, after float32) {
+func openStats(t *testing.T, w, h float32) (a *App, tt *ui.Tester, before, after float32) {
 	t.Helper()
 	a, tt, _ = tester(t, settings.Settings{})
-	tt.SetSize(w, h)
+	tt.Resize(w, h)
 	tt.Advance(2 * time.Second)
 	keyX := func() float32 {
 		r, ok := tt.Find("A")
@@ -26,7 +26,7 @@ func openStats(t *testing.T, w, h int) (a *App, tt *ui.Tester, before, after flo
 		return r.X
 	}
 	before = keyX()
-	a.showStats = true
+	a.showStats.Set(true)
 	tt.Frame()
 	tt.Advance(2 * time.Second)
 	return a, tt, before, keyX()
@@ -35,16 +35,16 @@ func openStats(t *testing.T, w, h int) (a *App, tt *ui.Tester, before, after flo
 // On a page too narrow to share, the drawer lies over the stage, so the
 // keys stay where they were, and the shade beside it closes it.
 func TestTheDrawerCoversTheStageOnANarrowPage(t *testing.T) {
-	for _, w := range []int{390, drawerCoversW - 1} {
+	for _, w := range []float32{390, drawerCoversW - 1} {
 		a, tt, before, after := openStats(t, w, 844)
 		if before != after {
-			t.Errorf("%d px: the A key moved from %v to %v under the drawer", w, before, after)
+			t.Errorf("%v px: the A key moved from %v to %v under the drawer", w, before, after)
 		}
 		// The shade shows on the strip of stage left of the drawer.
-		tt.ClickAt(10, 300)
+		tt.ClickAt(ui.Point{X: 10, Y: 300})
 		tt.Advance(2 * time.Second)
-		if a.showStats {
-			t.Errorf("%d px: tapping the shade left the drawer open", w)
+		if a.showStats.Peek() {
+			t.Errorf("%v px: tapping the shade left the drawer open", w)
 		}
 	}
 }
@@ -52,15 +52,22 @@ func TestTheDrawerCoversTheStageOnANarrowPage(t *testing.T) {
 // A window wide enough to share keeps the drawer beside the stage, which
 // moves aside for it.
 func TestTheDrawerSharesAWideWindow(t *testing.T) {
-	for _, w := range []int{drawerCoversW, 1000} {
+	for _, w := range []float32{drawerCoversW, 1000} {
 		a, tt, before, after := openStats(t, w, 800)
 		if before == after {
-			t.Errorf("%d px: the stage did not move aside for the drawer", w)
+			t.Errorf("%v px: the stage did not move aside for the drawer", w)
 		}
-		tt.ClickAt(10, 300)
+		// The keys shrink to the stage that is left, rather than running under
+		// the drawer.
+		for letter := 'A'; letter <= 'Z'; letter++ {
+			if r, ok := tt.Find(string(letter)); !ok || r.X+r.W > w-drawerW {
+				t.Errorf("%v px: the %c key at %+v is not left of the drawer", w, letter, r)
+			}
+		}
+		tt.ClickAt(ui.Point{X: 10, Y: 300})
 		tt.Frame()
-		if !a.showStats {
-			t.Errorf("%d px: a click on the stage closed the drawer", w)
+		if !a.showStats.Peek() {
+			t.Errorf("%v px: a click on the stage closed the drawer", w)
 		}
 	}
 }
@@ -68,10 +75,10 @@ func TestTheDrawerSharesAWideWindow(t *testing.T) {
 // The shade darkens the stage, not the drawer over it, so the drawer's own
 // background is the same color covering a phone as beside a wide window.
 func TestTheShadeLiesUnderTheDrawer(t *testing.T) {
-	panel := func(w int) [4]uint8 {
+	panel := func(w float32) [4]uint8 {
 		_, tt, _, _ := openStats(t, w, 844)
 		// A point in the panel's padding, by the right edge.
-		px := tt.Image().RGBAAt(w-8, 400)
+		px := tt.Image().RGBAAt(int(w)-8, 400)
 		return [4]uint8{px.R, px.G, px.B, px.A}
 	}
 	if narrow, wide := panel(390), panel(1000); narrow != wide {
@@ -92,7 +99,7 @@ func statsTester(t *testing.T) (*App, *ui.Tester) {
 func TestTheDrawersNumbersCountUpAsItOpens(t *testing.T) {
 	a, tt := statsTester(t)
 	for open := range 2 {
-		a.showStats = true
+		a.showStats.Set(true)
 		tt.Frame()
 		tt.Advance(statCountDelay + statCount/3)
 		if shows(tt, "500") || shows(tt, "70%") {
@@ -102,7 +109,7 @@ func TestTheDrawersNumbersCountUpAsItOpens(t *testing.T) {
 		if !shows(tt, "500") || !shows(tt, "70%") || !shows(tt, "7") {
 			t.Errorf("opening %d: the numbers never got there: %q", open, tt.Texts())
 		}
-		a.showStats = false
+		a.showStats.Set(false)
 		tt.Frame()
 		tt.Advance(time.Second)
 	}
@@ -111,8 +118,8 @@ func TestTheDrawersNumbersCountUpAsItOpens(t *testing.T) {
 // With reduced motion the numbers are there as the drawer opens.
 func TestReducedMotionShowsTheDrawersNumbersAtOnce(t *testing.T) {
 	a, tt := statsTester(t)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	a.showStats = true
+	tt.SetReduceMotion(true)
+	a.showStats.Set(true)
 	tt.Frame()
 	tt.Advance(statCountDelay)
 	if !shows(tt, "500") || !shows(tt, "70%") {
@@ -124,7 +131,7 @@ func TestReducedMotionShowsTheDrawersNumbersAtOnce(t *testing.T) {
 // counting up from zero again.
 func TestAWordWonWithTheDrawerOpenAddsToItsNumbers(t *testing.T) {
 	a, tt := statsTester(t)
-	a.showStats = true
+	a.showStats.Set(true)
 	tt.Frame()
 	tt.Advance(2 * time.Second)
 	winWord(a, tt)

@@ -421,3 +421,27 @@ func boardShapeFor(w, h float32) boardShape {
 	}
 	return boardScrolled
 }
+
+// occurrences is how many times letter is in word.
+func occurrences(word string, letter rune) int {
+	n := 0
+	for _, r := range word {
+		if r == letter {
+			n++
+		}
+	}
+	return n
+}
+
+// matchHeadline is what the summary says of the match over, and how it
+// went.
+func matchHeadline(g *game.Game) (string, game.MatchOutcome) {
+	switch o := g.MatchOutcome(); o {
+	case game.MatchWon:
+		return "You won the match!", o
+	case game.MatchLost:
+		return "You lost the match", o
+	default:
+		return "A tie!", o
+	}
+}

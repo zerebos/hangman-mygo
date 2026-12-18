@@ -4,7 +4,10 @@ package app
 
 import (
 	"os"
+	"strings"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"github.com/zerebos/hangman-mygo/internal/game"
 	"github.com/zerebos/hangman-mygo/internal/settings"
@@ -14,7 +17,7 @@ import (
 )
 
 // Speaker plays a cue's samples (mono, at sounds.Rate) after a delay. It must
-// return at once, because the view calls it from a build.
+// return at once, because the window's handlers call it.
 type Speaker interface {
 	Play(samples []float32, delay time.Duration)
 }
@@ -22,6 +25,27 @@ type Speaker interface {
 // wordEndDelay is how long after a word's last letter its win or loss
 // phrase comes in, so the letter's own sound is heard first.
 const wordEndDelay = 160 * time.Millisecond
+
+// newBestDelay is how long after the winning letter the Best chip takes the
+// new record and pops, and the record's chime plays. It lands after the
+// win's arpeggio has reached its chord, so the two are heard one after the
+// other.
+const newBestDelay = 500 * time.Millisecond
+
+// Window is what the header's own window controls need from the window.
+// *mygo.Window has all of it.
+type Window interface {
+	Minimize()
+	Maximize()
+	Unmaximize()
+	IsMaximized() bool
+	Close()
+}
+
+// SetWindow gives the view the window to draw controls for, once it exists.
+// Without one (on macOS, where the system's traffic lights stay, and in
+// tests) the header draws none.
+func (a *App) SetWindow(w Window) { a.window.Set(w) }
 
 // Options is what the window needs from outside: where the settings go,
 // how to play sounds, and how to ask the user for a file.
@@ -54,6 +78,15 @@ type App struct {
 	game     *game.Game
 	session  *stats.Session
 
+	// view is what the window shows of the game, which the view's bindings
+	// read. publish fills it after every action.
+	view *ui.Store[shown]
+	// ctx is the window's context, once the view is made, for what an action
+	// does outside the view: announcements and toasts. It is nil until then.
+	ctx *ui.Context
+	// sizes is what the stage sizes itself from, which the view makes.
+	sizes *sizes
+
 	// notice is the latest per-word message, or nil for the idle line. The
 	// end-of-match line is derived instead, by matchSummary.
 	notice *notice
@@ -64,33 +97,31 @@ type App struct {
 	// clueShown is whether the word's clue is on screen. It is the view's
 	// own, because reading a clue changes nothing that is scored.
 	clueShown bool
-	// showStats is whether the lifetime stats drawer is open.
-	showStats bool
 	// window is the window the header draws its controls for, or nil.
-	window Window
-	// drawerShown is how far open the stats drawer is drawn in this frame,
-	// from 0 to 1. View sets it from a spring before building the stage,
-	// which sizes its keys from it.
-	drawerShown float32
-	// drawerMoving is whether the drawer is on its way open or shut in this
-	// frame, while the stage follows it (see glideOn).
-	drawerMoving bool
+	window *ui.Signal[Window]
+	// showStats is whether the lifetime stats drawer is open, or opening.
+	showStats *ui.Signal[bool]
+	// drawerOpen is how far open the stats drawer is, from 0 to 1, which
+	// springs after showStats. The view makes it.
+	drawerOpen *ui.Animated
+	// confirmReset is whether the Reset stats question is up.
+	confirmReset *ui.Signal[bool]
 	// points are the points of the word just won, on their way into the
 	// Score chip, and landings counts the times they arrived, so the chip
-	// pops once for each.
-	points   pointsFlight
-	landings int
-	// pointsNow is where those points are in this frame. View sets it
-	// before building anything, because both the result card and the
-	// header read it.
-	pointsNow pointsPhase
+	// pops once for each. pointsTimer stops the timer that moves them on.
+	points      *ui.Signal[pointsFlight]
+	landings    *ui.Signal[int]
+	pointsTimer func()
 	// best is a record streak waiting for its moment in the Best chip, and
-	// bestPops counts the moments, so the chip pops once for each.
-	best     bestMoment
-	bestPops int
-	// bestHeld is whether the Best chip still shows the beaten record in
-	// this frame. View sets it before building anything.
-	bestHeld bool
+	// bestPops counts the moments, so the chip pops once for each. bestTimer
+	// stops the timer of the moment.
+	best      *ui.Signal[bestMoment]
+	bestPops  *ui.Signal[int]
+	bestTimer func()
+	// light is how light the window is, from 0 dark to 1 light, which the
+	// theme fade moves, and fade is where that fade is. The view makes light.
+	light *ui.Signal[float32]
+	fade  themeFader
 	// deal counts the words dealt, so the word on the board has a fresh
 	// identity each time and the old one slides away as the new one comes.
 	deal int
@@ -101,25 +132,16 @@ type App struct {
 	// lastPack is the last word list loaded from a file, kept in memory only,
 	// so Play again can deal its match afresh. A relaunch forgets it.
 	lastPack *words.Pack
-	// confetti is the burst a won match's summary throws.
-	confetti []piece
 	// gaveUpFrom is how many wrong guesses the word had when it was given
 	// up on, so the gallows can draw the parts that giving up spent one
 	// after another, or -1 when the word on the board was not given up on.
 	gaveUpFrom int
-	// fade is where the switch between light and dark is (see theme).
-	fade themeState
-	// confirmReset is whether the Reset stats question is open.
-	confirmReset bool
-	// announcement is what screen readers are to read out on the next
-	// frame (see say).
+	// announcement is what screen readers are to read out once the action
+	// is over (see say).
 	announcement []string
 	// keysPressed is whether a key has played the game since launch, which
 	// on a touch-first device means a keyboard is attached after all.
 	keysPressed bool
-	// toast is a message for the view to show as a toast on its next build,
-	// from work that finished outside it.
-	toast string
 }
 
 // New builds the window's state from the settings the last run left behind,
@@ -129,12 +151,37 @@ func New(s settings.Settings, opts Options) *App {
 	// The mirror now says what is actually on the board, so a saved match
 	// that was refused is not written back out by the next theme toggle.
 	s.InFlight = saveMatch(g, session)
-	return &App{opts: opts, settings: s, game: g, session: session, gaveUpFrom: -1}
+	a := &App{opts: opts, settings: s, game: g, session: session, gaveUpFrom: -1,
+		window: ui.NewSignal[Window](nil), showStats: ui.NewSignal(false), confirmReset: ui.NewSignal(false),
+		points: ui.NewSignal(pointsFlight{}), landings: ui.NewSignal(0),
+		best: ui.NewSignal(bestMoment{}), bestPops: ui.NewSignal(0)}
+	a.view = ui.NewStore(snapshot(a))
+	return a
+}
+
+// publish puts the game as it now stands on screen, and reads out what the
+// action said. Every action ends with this, the ones that save nothing
+// included, because a notice or a clue is on screen too.
+func (a *App) publish() {
+	a.view.Set(snapshot(a))
+	a.followPoints()
+	a.followBest()
+	if len(a.announcement) == 0 {
+		return
+	}
+	text := strings.Join(a.announcement, " ")
+	a.announcement = nil
+	if a.ctx != nil {
+		a.ctx.Announce(text)
+	}
+	if a.opts.Announce != nil {
+		a.opts.Announce(text)
+	}
 }
 
 // persist writes everything derived from the game and the session back to
-// disk. Every action that changed either ends with this, on every guess
-// rather than at exit, so killing the process is not a free reroll.
+// disk. Every action that changed either calls this, on every guess rather
+// than at exit, so killing the process is not a free reroll.
 func (a *App) persist() {
 	a.settings.Stats = *a.session.Stats()
 	a.settings.InFlight = saveMatch(a.game, a.session)
@@ -173,8 +220,11 @@ func (a *App) guess(letter rune) {
 	if out.Word != game.InPlay {
 		a.say(wordEndSaid(a.game, earned, false))
 	}
+	if out.Word == game.Won && earned > 0 {
+		a.sendPoints(earned)
+	}
 	if best := a.session.Stats().BestStreak; isNewBest(bestBefore, best) {
-		a.best = bestMoment{from: bestBefore, to: best}
+		a.holdBest(bestBefore, best)
 		a.play(sounds.Wood.NewBest(), newBestDelay)
 		a.say(newBestSaid(best))
 	}
@@ -184,7 +234,6 @@ func (a *App) guess(letter rune) {
 		a.notice = bad(invalidGuess)
 	case out.Word == game.Won:
 		a.notice = good(gameWon)
-		a.points = pointsFlight{points: earned, total: a.session.MatchPoints(), deal: a.deal}
 	case out.Word == game.Lost:
 		a.notice = bad(gameLost)
 	default:
@@ -194,6 +243,7 @@ func (a *App) guess(letter rune) {
 	if landed {
 		a.persist()
 	}
+	a.publish()
 }
 
 // hint buys a letter with a wrong guess. To the rest of the view a hint is a
@@ -210,6 +260,7 @@ func (a *App) hint() {
 	a.say(hintGivenSaid(a.game, out.Letter))
 	a.notice = good(hintGiven + " " + string(out.Letter) + ".")
 	a.persist()
+	a.publish()
 }
 
 // play plays a cue, unless the sound is off or there is nothing to play it.
@@ -256,6 +307,7 @@ func (a *App) showClue() {
 		a.clueShown = true
 		a.play(sounds.Wood.Clue(), 0)
 		a.say("Clue: " + a.game.Clue())
+		a.publish()
 	}
 }
 
@@ -274,6 +326,7 @@ func (a *App) giveUp() {
 	a.play(sounds.Wood.WordLost(), 0)
 	a.say(wordEndSaid(a.game, 0, true))
 	a.persist()
+	a.publish()
 }
 
 // record puts a finished word, and the match when it was the last, on the
@@ -297,6 +350,7 @@ func (a *App) nextWord() {
 	if a.game.NextWord() {
 		a.freshWord(nil)
 		a.persist()
+		a.publish()
 	}
 }
 
@@ -312,11 +366,11 @@ func (a *App) showSummary() {
 		a.say(n.text)
 	}
 	if a.game.MatchOutcome() == game.MatchWon {
-		a.confetti = newConfetti()
 		a.play(sounds.Wood.MatchWon(), 0)
 	} else {
 		a.play(sounds.Wood.MatchEnded(), 0)
 	}
+	a.publish()
 }
 
 // canReplay reports whether Play again has something to deal: the
@@ -339,6 +393,7 @@ func (a *App) playAgain() {
 		a.session.StartMatch()
 		a.freshWord(nil)
 		a.persist()
+		a.publish()
 	}
 }
 
@@ -383,6 +438,7 @@ func (a *App) setDifficulty(d game.Difficulty) {
 	a.freshWord(a.recordAbandoned(charge))
 	a.settings.Difficulty = settings.Difficulty(d)
 	a.persist()
+	a.publish()
 }
 
 // canOpenFiles is whether the window can ask for a word list.
@@ -406,24 +462,30 @@ func (a *App) loadWordList(contents string, err error) {
 	charge, pack, ok := loadWords(a.game, contents, err)
 	if !ok {
 		a.notice = bad(fileError)
+		a.publish()
 		return
 	}
 	a.lastPack = pack
 	a.session.StartMatch()
 	a.freshWord(a.recordAbandoned(charge))
-	a.toast = loadedSummary(a.game.PackWords(), a.game.TotalWords())
+	if a.ctx != nil {
+		a.ctx.Toast(loadedSummary(a.game.PackWords(), a.game.TotalWords()))
+	}
 	a.persist()
+	a.publish()
 }
 
 // resetStats throws the lifetime tally away, once the question is answered.
 func (a *App) resetStats() {
 	a.session.ResetStats()
 	a.persist()
+	a.publish()
 }
 
 func (a *App) toggleSound() {
 	a.settings.Mute = !a.settings.Mute
 	a.save()
+	a.publish()
 }
 
 func (a *App) toggleTheme() {
@@ -433,6 +495,8 @@ func (a *App) toggleTheme() {
 		a.settings.Theme = settings.Dark
 	}
 	a.save()
+	a.fadeTheme()
+	a.publish()
 }
 
 // ReadFile reads a word list for PickFile.

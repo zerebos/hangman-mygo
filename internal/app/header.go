@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/zerebos/hangman-mygo/internal/game"
@@ -14,54 +15,63 @@ import (
 // their own under the bar.
 const chipsBelowW = 680
 
+// bestBlue is the best streak's color, which the theme has no token for.
+var bestBlue = s.LightDark(s.Hex("#2563eb"), s.Hex("#60a5fa"))
+
 // header is the one bar above the stage, and it is the window's title bar
 // too: the wordmark, where the words come from, the score as chips, and a
 // menu for everything else.
-func (a *App) header(c *ui.Context, p palette) {
-	bar := c.TitleBar()
-	height := max(bar.Height, 52)
-	right := bar.Right + 12
-	if a.window != nil {
-		// Our own controls end the bar, flush with the window's corner.
-		right = 0
-	}
-	w, h := c.Size()
-	chipsBelow := w < chipsBelowW
-	wordmarkShown := true
-	// A short page has no height to spare for a row of chips, so when it is
-	// side by side they stay in the bar, and the wordmark makes room.
-	if chipsBelow && boardShapeFor(w, h) == boardSideBySide {
-		chipsBelow, wordmarkShown = false, false
-	}
-	ui.Row(c).Height(height).Padding(0, right, 0, bar.Left+20).Gap(16).
-		AlignItems(ui.Center).DragWindow().Children(func() {
-		if wordmarkShown {
-			ui.Text(c, "Hangman!").FontSize(16).Bold()
+func (a *App) header() {
+	bar := a.ctx.TitleBar()
+	height := func() float32 { return max(bar.Get().Height, 52) }
+	chipsBelow := a.sizes.chipsBelow
+	ui.Row().Style(s.Height(height), s.Gap(16), s.Align(s.Center), s.Dynamic(func() s.Attr {
+		b := bar.Get()
+		right := b.Right + 12
+		if a.window.Get() != nil {
+			// Our own controls end the bar, flush with the window's corner.
+			right = 0
 		}
-		a.difficultyMenu(c)
+		return s.Padding(0, right, 0, b.Left+20)
+	})).DragWindow().Children(func() {
+		ui.Show(a.sizes.wordmarkShown, func() {
+			ui.Text("Hangman!").Style(s.FontSize(16), bold)
+		})
+		a.difficultyMenu()
 		// The score sits in the middle of the bar, between who you are and
 		// what you can do.
-		ui.Spacer(c)
-		if !chipsBelow {
-			a.chips(c, p)
-			ui.Spacer(c)
-		}
-		a.menu(c)
-		a.windowControls(c, p, height)
+		ui.Spacer()
+		ui.Show(func() bool { return !chipsBelow.Get() }, func() {
+			a.chips()
+			ui.Spacer()
+		})
+		a.menu()
+		a.windowControls(height)
 	})
-	if chipsBelow {
-		ui.Row(c).Justify(ui.Center).Padding(0, 16, 8, 16).Children(func() { a.chips(c, p) })
-	}
+	ui.Show(chipsBelow, func() {
+		ui.Row().Style(s.Justify(s.Center), s.Padding(0, 16, 8, 16)).Children(a.chips)
+	})
 }
 
 // chips is the scoreboard: the match's score, the streaks and the word.
-func (a *App) chips(c *ui.Context, p palette) {
-	ui.Row(c).Gap(8).Children(func() {
-		s := a.session.Stats()
-		a.scoreChip(c, p)
-		chip(c, p, "Streak", fmt.Sprint(s.Streak), p.Success)
-		popping(c, "best", a.bestPops, func() { chip(c, p, "Best", fmt.Sprint(a.shownBest()), p.blue) })
-		chip(c, p, "Word", fmt.Sprintf("%d/%d", a.game.WordNumber(), a.game.TotalWords()), p.TextMuted)
+func (a *App) chips() {
+	ui.Row().Style(s.Gap(8)).Children(func() {
+		a.scoreChip()
+		chip("Streak", a.view.Select(func(v *shown) string { return fmt.Sprint(v.Stats.Streak) }), s.Palette.Success)
+		a.bestChip()
+		chip("Word", a.view.Select(func(v *shown) string { return fmt.Sprintf("%d/%d", v.WordNumber, v.TotalWords) }),
+			s.Palette.TextMuted)
+	})
+}
+
+// chip is one number of the scoreboard, small enough to live in the header.
+func chip[V ui.StringValue, C s.ColorValue](label string, value V, color C) ui.Element {
+	return ui.Row().Style(s.Align(s.Baseline), s.Gap(6), s.Padding(5, 12), s.Radius(999),
+		s.Background(s.Palette.Surface)).Children(func() {
+		ui.Text(label).Style(s.FontSize(11), muted, s.SingleLine(true))
+		// The digits roll as they change, as a counter's do.
+		ui.Text(value).Style(s.FontSize(14), bold, s.TextColor(color), s.SingleLine(true)).
+			ContentTransition(ui.ContentTransition{Numeric: true})
 	})
 }
 
@@ -69,88 +79,50 @@ func (a *App) chips(c *ui.Context, p palette) {
 // difficulty in play, or the name of a list of your own. Choosing the
 // difficulty in play mid-match changes nothing; once the match is over it
 // replays the list.
-func (a *App) difficultyMenu(c *ui.Context) {
-	current := a.game.Difficulty()
-	// The warning says "this word" and never the word, which is the answer.
-	atStake := a.game.HasWordToLose()
-	ui.PopoverMenuButton(c.Key("difficulty"), subtitle(a.game), func(m *ui.Menu) {
-		if atStake {
-			m.Item("Switching counts this word as a loss").Disabled(true)
-			m.Separator()
-		}
-		for _, d := range game.Difficulties {
-			if m.Item(d.Label()).Radio(current == d).Chosen() {
-				a.setDifficulty(d)
+//
+// The button is made anew when its label changes, because a menu button's
+// label is fixed when it is made.
+func (a *App) difficultyMenu() {
+	label := a.view.Select(func(v *shown) string { return v.Subtitle })
+	ui.DynamicOn(label.Get, func(label string) {
+		ui.PopoverMenuButton(label, func(m *ui.Menu) {
+			// The warning says "this word" and never the word, which is the
+			// answer.
+			if a.game.HasWordToLose() {
+				m.Item("Switching counts this word as a loss").Disabled(true)
+				m.Separator()
 			}
-		}
-	}).Tooltip("Difficulty")
-}
-
-// scoreChip is the match's score. A copy of the points of a word just won
-// flies into it from the result card (see pointsFlight). It shows the score
-// without them until the copy lands, then pops, and the number rolls up to
-// take them.
-func (a *App) scoreChip(c *ui.Context, p palette) {
-	score := a.shownScore(a.pointsNow, c.Preferences().ReduceMotion)
-	popping(c, "score", a.landings, func() {
-		chip(c, p, "Score", fmt.Sprint(score), p.Text)
-		// The copy's end of the flight, over the chip's number, while it
-		// is on its way. It takes no room, so the chips around it
-		// stay put.
-		if a.pointsNow == pointsFlying {
-			ui.Text(c.Key("points"), a.points.label()).Absolute().Top(4).Right(10).
-				FontSize(14).Bold().TextColor(p.Success).SingleLine().AccessHidden(true).Transition(a.pointsInFlight())
-		}
-	})
-}
-
-// popping is a chip that swells once each time runs goes up.
-func popping(c *ui.Context, key string, runs int, children func()) {
-	box := ui.Box(c.Key(key))
-	pop := box.Keyframes("pop", chipPop, ui.KeyframeOptions{Run: uint64(runs)})
-	box.Scale(pop, pop).Children(children)
-}
-
-// chip is one number of the scoreboard, small enough to live in the header.
-func chip(c *ui.Context, p palette, label, value string, color ui.Color) {
-	ui.Row(c.Key(label)).AlignItems(ui.Baseline).Gap(6).Padding(5, 12).Radius(999).
-		Background(p.Surface).Children(func() {
-		ui.Text(c, label).FontSize(11).TextColor(p.TextMuted).SingleLine()
-		// The digits roll as they change, as a counter's do.
-		ui.Text(c.Key("value"), value).FontSize(14).Bold().TextColor(color).SingleLine().
-			ContentTransition(ui.ContentTransition{Numeric: true})
+			current := a.game.Difficulty()
+			for _, d := range game.Difficulties {
+				m.Item(d.Label()).Radio(current == d).OnClick(func() { a.setDifficulty(d) })
+			}
+		}).Tooltip("Difficulty")
 	})
 }
 
 // menu holds what the stage has no room for: opening a list, giving up, the
 // lifetime stats and the theme. Each item shows the shortcut that does the
-// same; handleKeys is what handles the keys.
-func (a *App) menu(c *ui.Context) {
-	ui.Button(c.Key("menu"), "").Label("More").Tooltip("More").Children(func() {
-		ui.Icon(c, iconDots)
+// same, which keys handles. The menu is filled as it opens, so it reads the
+// game as it is then.
+func (a *App) menu() {
+	ui.Button("").Label("More").Tooltip("More").Children(func() {
+		ui.Icon(iconDots)
 	}).PopoverMenuButton(func(m *ui.Menu) {
-		if a.canOpenFiles() && m.Item("Open word list…").Shortcut(ui.Cmd, ui.KeyO).Chosen() {
-			a.openWordList()
+		if a.canOpenFiles() {
+			m.Item("Open word list…").Shortcut(ui.Cmd, ui.KeyO).OnClick(a.openWordList)
 		}
-		if m.Item("Give up on this word").Shortcut(ui.Cmd, giveUpKey).Disabled(a.game.IsWordOver()).Chosen() {
-			a.giveUp()
-		}
-		if m.Item("Read out the word").Shortcut(ui.Cmd, readWordKey).Chosen() {
+		m.Item("Give up on this word").Shortcut(ui.Cmd, giveUpKey).Disabled(a.game.IsWordOver()).OnClick(a.giveUp)
+		m.Item("Read out the word").Shortcut(ui.Cmd, readWordKey).OnClick(func() {
 			a.say(wordSaid(a.game))
-		}
+			a.publish()
+		})
 		m.Separator()
-		if m.Item("Lifetime stats").Checked(a.showStats).Chosen() {
-			a.showStats = !a.showStats
-		}
-		if m.Item("Sound effects").Checked(!a.settings.Mute).Chosen() {
-			a.toggleSound()
-		}
+		m.Item("Lifetime stats").Checked(a.showStats.Peek()).OnClick(func() { a.showStats.Set(!a.showStats.Peek()) })
+		m.Item("Sound effects").Checked(!a.settings.Mute).OnClick(a.toggleSound)
 		theme := "Dark mode"
 		if a.settings.Theme == settings.Dark {
 			theme = "Light mode"
 		}
-		if m.Item(theme).Chosen() {
-			a.toggleTheme()
-		}
+		m.Item(theme).OnClick(a.toggleTheme)
 	})
 }

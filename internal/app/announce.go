@@ -15,9 +15,9 @@ import (
 // The words are plain, unlike the original's alerts on screen, because a
 // joke heard without the picture is only confusing.
 
-// say queues text for screen readers to read out once, on the next frame.
-// Announcing needs a *ui.Context, which actions don't have, so View hands
-// the queue on, as it does a toast.
+// say queues text for screen readers to read out once the action is over.
+// publish reads the queue out as one announcement, so a guess that ends a
+// word is heard as one sentence rather than one cutting off the next.
 func (a *App) say(parts ...string) {
 	for _, p := range parts {
 		if p != "" {
