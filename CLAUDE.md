@@ -102,7 +102,7 @@ go tool mygo vet ./internal/app # the view's signal graph
   landing on C6 on the last; misses fall one semitone each (`WrongStep`), landing on A2 on the
   budget's last guess. One guess is one note, however many cells it fills. A hint plays the miss
   it costs, then the letter it gives.
-- `go run ./.scratch/audition` plays every cue and a scripted word, and writes WAVs to
-  `.scratch/audition/out`. It is a local tool: nothing committed may depend on it.
+- `go run ./.scratch/tools/audition` plays every cue and a scripted word, and writes WAVs to
+  `.scratch/tmp/audition`. It is a local tool: nothing committed may depend on it.
 - Every cue must start without a click and have died away before it ends; the tests check the
   first sample and the last 50 ms, not just the last sample, which the closing fade forces quiet.
