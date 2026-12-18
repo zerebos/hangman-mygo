@@ -149,7 +149,7 @@ silence. `Sound effects` in the ⋯ menu turns it all off, and is remembered.
 | Action | How |
 | --- | --- |
 | Guess a letter | Type it, or click its key |
-| Reveal a letter (costs one wrong guess) | `Hint`, or `Ctrl+H` (`⌘H` on macOS) |
+| Reveal a letter (costs one wrong guess) | `Hint`, or `Ctrl+H` (`⇧⌘H` on macOS, where `⌘H` hides the app) |
 | Show what the word means (costs nothing) | `Clue`, or `Ctrl+L` |
 | Give up on the word (counts as a loss) | `Give up`, `Ctrl+G`, or the ⋯ menu |
 | Have a screen reader spell out the word and the misses | `Ctrl+.` (`⌘.` on macOS), or the ⋯ menu |

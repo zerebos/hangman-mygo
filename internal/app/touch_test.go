@@ -18,7 +18,7 @@ func touchTester(t *testing.T, touch bool) (*App, *ui.Tester) {
 // keysMentioned reports whether the view teaches the keyboard: the
 // shortcut bar, and the lines that name keys.
 func keysMentioned(tt *ui.Tester) (bar, idle, enter bool) {
-	return shows(tt, chord("H")), shows(tt, idleHint), shows(tt, "Press Enter for the next word.")
+	return shows(tt, shortcutHint.keys()), shows(tt, idleHint), shows(tt, "Press Enter for the next word.")
 }
 
 // A touch-first device shows no shortcuts and names no keys, and asks for

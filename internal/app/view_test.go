@@ -592,3 +592,22 @@ func TestTheDrawersCloseIsNotTheWindows(t *testing.T) {
 		t.Errorf("Close stats left the drawer open %v, or closed the window %d times", a.showStats.Peek(), w.closed)
 	}
 }
+
+// A Mac desktop's menu bar hides the app on ⌘H, so Hint takes Shift there,
+// and says so. Everywhere else, a browser on a Mac included, it is Ctrl+H.
+func TestHintMovesOffCmdHOnAMac(t *testing.T) {
+	for _, tc := range []struct {
+		goos  string
+		mods  ui.Modifiers
+		spelt string
+	}{
+		{"darwin", ui.Cmd | ui.Shift, "⇧⌘H"},
+		{"windows", ui.Cmd, "Ctrl+H"},
+		{"linux", ui.Cmd, "Ctrl+H"},
+		{"js", ui.Cmd, "Ctrl+H"},
+	} {
+		if mods, spelt := hintKeys(tc.goos); mods != tc.mods || spelt != tc.spelt {
+			t.Errorf("%s: Hint is %v, spelt %q; want %v, %q", tc.goos, mods, spelt, tc.mods, tc.spelt)
+		}
+	}
+}

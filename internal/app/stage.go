@@ -429,7 +429,7 @@ func (a *App) actions() {
 	ui.Row().Style(s.Gap(8), s.Padding(6, 0, 0)).Children(func() {
 		iconButton(iconEye, "Hint").
 			Disabled(a.view.Select(func(v *shown) bool { return !v.CanHint })).
-			Tooltip(a.view.Select(func(v *shown) string { return v.HintTooltip + " (" + chord("H") + ")" })).
+			Tooltip(a.view.Select(func(v *shown) string { return v.HintTooltip + " (" + shortcutHint.keys() + ")" })).
 			OnClick(a.hint)
 		iconButton(iconInfo, "Clue").
 			Disabled(a.view.Select(func(v *shown) bool { return !v.CanShowClue })).

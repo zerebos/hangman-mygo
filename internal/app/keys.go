@@ -19,12 +19,24 @@ const (
 // keep many Ctrl+letter shortcuts, so it is a period instead.
 const readWordKey = ui.KeyPeriod
 
+// hintKeys is the modifiers of Hint's shortcut with H on goos
+// (runtime.GOOS), and how the shortcut is spelled there. On a Mac desktop
+// the menu bar's Hide Hangman takes ⌘H before the window sees it, so Hint
+// adds Shift. A browser on a Mac has no such menu, and its GOOS is js.
+func hintKeys(goos string) (ui.Modifiers, string) {
+	if goos == "darwin" {
+		return ui.Cmd | ui.Shift, "⇧⌘H"
+	}
+	return ui.Cmd, "Ctrl+H"
+}
+
 // keys turns the keyboard into guesses and shortcuts, for as long as the
 // view lasts. mygo holds the window's shortcuts back while a dialog is open,
 // so a letter typed at the Reset question is not guessed on the board behind
 // it, and a focused button keeps Enter and Space.
 func (a *App) keys() {
-	ui.Shortcut(ui.Cmd, ui.KeyH, a.byKey(a.hint))
+	hintMods, _ := hintKeys(runtime.GOOS)
+	ui.Shortcut(hintMods, ui.KeyH, a.byKey(a.hint))
 	ui.Shortcut(ui.Cmd, ui.KeyL, a.byKey(a.showClue))
 	ui.Shortcut(ui.Cmd, giveUpKey, a.byKey(a.giveUp))
 	ui.Shortcut(ui.Cmd, ui.KeyO, a.byKey(a.openWordList))
@@ -85,7 +97,8 @@ func chord(letter string) string {
 func (s shortcut) keys() string {
 	switch s {
 	case shortcutHint:
-		return chord("H")
+		_, spelled := hintKeys(runtime.GOOS)
+		return spelled
 	case shortcutClue:
 		return chord("L")
 	case shortcutChangeWord:
