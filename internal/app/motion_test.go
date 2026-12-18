@@ -261,9 +261,10 @@ func TestAWinningLetterInSeveralCellsLandsWithTheWord(t *testing.T) {
 	tt.Advance(700 * time.Millisecond)
 	early := row()
 	tt.Advance(3 * time.Second)
-	// Close rather than equal: the flown letters are still settling their
-	// last fraction of a pixel, which differs by about 2. A letter still on
-	// its way differs by 5 or more.
+	// Close rather than equal: the row is still gliding its last fraction of
+	// a pixel as the result card takes the keyboard's place, which differs
+	// by about 2 in every cell alike. A letter still on its way differs by 5
+	// or more.
 	if d := difference(early, row()); d > 3 {
 		t.Errorf("the word was still filling in 700 ms after the winning guess (differs by %.1f)", d)
 	}
