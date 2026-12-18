@@ -164,15 +164,61 @@ func TestABlankNameIsNoName(t *testing.T) {
 	}
 }
 
-func TestEveryBundledPackParses(t *testing.T) {
+// bundledPacks is the four bundled packs' playable words, by file name.
+func bundledPacks(t *testing.T) map[string][]Word {
+	t.Helper()
 	names, err := fs.Glob(assets.Words, "words/*.json")
 	if err != nil || len(names) != 4 {
 		t.Fatalf("bundled packs %v, %v", names, err)
 	}
+	packs := map[string][]Word{}
 	for _, name := range names {
 		data, _ := assets.Words.ReadFile(name)
-		if n := len(MustParseBundled(data).Words()); n != 30 {
+		packs[name] = MustParseBundled(data).Words()
+	}
+	return packs
+}
+
+func TestEveryBundledPackParses(t *testing.T) {
+	for name, list := range bundledPacks(t) {
+		if n := len(list); n != 30 {
 			t.Errorf("%s has %d playable words, want 30", name, n)
+		}
+	}
+}
+
+// The category shows while the word is in play, so it must not hold the
+// answer, and neither may the clue, which the player asks for to get a
+// meaning rather than a spelling. Words of three letters or fewer are left
+// out, since "a" or "the" in a clue gives nothing away.
+func TestEveryBundledWordHasACategoryAndAClueThatKeepItSecret(t *testing.T) {
+	for name, list := range bundledPacks(t) {
+		for _, w := range list {
+			if w.Category == "" || w.Clue == "" {
+				t.Errorf("%s: %s has category %q and clue %q", name, w.Word, w.Category, w.Clue)
+			}
+			for _, part := range strings.FieldsFunc(w.Word, func(r rune) bool { return !IsLetter(r) }) {
+				if len(part) <= 3 {
+					continue
+				}
+				if strings.Contains(strings.ToUpper(w.Clue), part) || strings.Contains(strings.ToUpper(w.Category), part) {
+					t.Errorf("%s: %s gives away %q", name, w.Word, part)
+				}
+			}
+		}
+	}
+}
+
+// A word in two packs would be worth different points depending on which
+// difficulty dealt it, and a word twice in one pack is dealt twice as often.
+func TestNoBundledWordIsInTwoPlaces(t *testing.T) {
+	seen := map[string]string{}
+	for name, list := range bundledPacks(t) {
+		for _, w := range list {
+			if other, ok := seen[w.Word]; ok {
+				t.Errorf("%s is in %s and %s", w.Word, other, name)
+			}
+			seen[w.Word] = name
 		}
 	}
 }
