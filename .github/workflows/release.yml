@@ -60,11 +60,11 @@ jobs:
             files: build/*/*.dmg
           - name: Windows
             os: ubuntu-latest
-            platform: windows/amd64
-            files: build/*/*-setup-*.exe build/*/hangman-*-windows-amd64.exe
+            platform: windows/amd64,windows/arm64
+            files: build/*/*-setup-*.exe build/*/hangman-*-windows-*.exe
           - name: Linux
             os: ubuntu-latest
-            platform: linux/amd64
+            platform: linux/amd64,linux/arm64
             files: build/*/*.tar.gz build/*/*.deb build/*/*.rpm
     steps:
       - uses: actions/checkout@v7
@@ -81,7 +81,10 @@ jobs:
       # too, named by version, for running without installing.
       - name: Name the Windows executable by version
         if: matrix.name == 'Windows'
-        run: cp build/windows-amd64/Hangman.exe "build/windows-amd64/hangman-${GITHUB_REF_NAME#v}-windows-amd64.exe"
+        run: |
+          for arch in amd64 arm64; do
+            cp "build/windows-$arch/Hangman.exe" "build/windows-$arch/hangman-${GITHUB_REF_NAME#v}-windows-$arch.exe"
+          done
       - name: Upload to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
