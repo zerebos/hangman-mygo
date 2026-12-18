@@ -1,3 +1,5 @@
+//go:build ignore
+
 package app
 
 import (
@@ -5,12 +7,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 )
-
-// newBestDelay is how long after the winning letter the Best chip takes the
-// new record and pops, and the record's chime plays. It lands after the
-// win's arpeggio has reached its chord, so the two are heard one after the
-// other.
-const newBestDelay = 500 * time.Millisecond
 
 // bestMoment is a streak that has just beaten the best, waiting for its
 // moment. The Best chip shows the old record until then.

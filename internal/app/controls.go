@@ -1,3 +1,5 @@
+//go:build ignore
+
 package app
 
 import (
@@ -5,21 +7,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 )
-
-// Window is what the header's own window controls need from the window.
-// *mygo.Window has all of it.
-type Window interface {
-	Minimize()
-	Maximize()
-	Unmaximize()
-	IsMaximized() bool
-	Close()
-}
-
-// SetWindow gives the view the window to draw controls for, once it exists.
-// Without one (on macOS, where the system's traffic lights stay, and in
-// tests) the header draws none.
-func (a *App) SetWindow(w Window) { a.window = w }
 
 // controlW is how wide each window control is, as Windows draws its own.
 const controlW = 46

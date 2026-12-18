@@ -1,3 +1,5 @@
+//go:build ignore
+
 package app
 
 import (
@@ -71,19 +73,6 @@ func (a *App) summary(c *ui.Context, p palette) {
 	})
 	if g.MatchOutcome() == game.MatchWon {
 		confetti(c, a.confetti, a.deal)
-	}
-}
-
-// matchHeadline is what the summary says of the match over, and how it
-// went.
-func matchHeadline(g *game.Game) (string, game.MatchOutcome) {
-	switch o := g.MatchOutcome(); o {
-	case game.MatchWon:
-		return "You won the match!", o
-	case game.MatchLost:
-		return "You lost the match", o
-	default:
-		return "A tie!", o
 	}
 }
 

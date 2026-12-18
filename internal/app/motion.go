@@ -1,3 +1,5 @@
+//go:build ignore
+
 package app
 
 import (
@@ -184,17 +186,6 @@ const (
 	flightTime    = 420 * time.Millisecond
 	flightStagger = 70 * time.Millisecond
 )
-
-// occurrences is how many times letter is in word.
-func occurrences(word string, letter rune) int {
-	n := 0
-	for _, r := range word {
-		if r == letter {
-			n++
-		}
-	}
-	return n
-}
 
 // pipPop swells a pip to nearly twice its size and settles it back with a
 // little overshoot.
