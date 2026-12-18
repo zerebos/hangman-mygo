@@ -64,7 +64,7 @@ func (a *App) drawerPanel(width func() float32) {
 		ui.Row().Style(s.Align(s.Center)).Children(func() {
 			ui.Text("Lifetime stats").Style(s.FontSize(16), bold)
 			ui.Spacer()
-			ui.Button("").Label("Close").Tooltip("Close").Children(func() {
+			ui.Button("").Label("Close stats").Tooltip("Close").Children(func() {
 				ui.Icon(iconClose)
 			}).OnClick(func() { a.showStats.Set(false) })
 		})

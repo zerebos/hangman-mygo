@@ -319,7 +319,7 @@ func TestTheDrawerSpringsOpenAndShut(t *testing.T) {
 			if err := tt.Click("Lifetime stats"); err != nil {
 				t.Fatal(err)
 			}
-		} else if err := tt.Click("Close"); err != nil {
+		} else if err := tt.Click("Close stats"); err != nil {
 			t.Fatal(err)
 		}
 		if a.showStats.Peek() != open {

@@ -566,3 +566,29 @@ func TestOpenWordListShowsOnlyWhereFilesCanBeOpened(t *testing.T) {
 		}
 	}
 }
+
+// With the window's own controls drawn, a screen reader tells the window's
+// Close from the stats drawer's.
+func TestTheDrawersCloseIsNotTheWindows(t *testing.T) {
+	a, tt, _ := tester(t, settings.Settings{})
+	w := &fakeWindow{}
+	a.SetWindow(w)
+	a.showStats.Set(true)
+	tt.Frame()
+	tt.Advance(time.Second)
+	closes := 0
+	for _, n := range tt.AccessAll() {
+		if n.Name == "Close" {
+			closes++
+		}
+	}
+	if _, ok := tt.AccessNamed("Close stats"); !ok || closes != 1 {
+		t.Errorf("%d controls named Close, and Close stats found: %v", closes, ok)
+	}
+	if err := tt.Click("Close stats"); err != nil {
+		t.Fatal(err)
+	}
+	if a.showStats.Peek() || w.closed != 0 {
+		t.Errorf("Close stats left the drawer open %v, or closed the window %d times", a.showStats.Peek(), w.closed)
+	}
+}
