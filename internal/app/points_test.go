@@ -38,26 +38,6 @@ func TestThePointsSitInTheCardThenFlyThenLand(t *testing.T) {
 	}
 }
 
-// shows reports whether the view has a text that is exactly s. HasText
-// would find the score's "150" inside the points' "+150".
-func shows(tt *ui.Tester, s string) bool {
-	for _, text := range tt.Texts() {
-		if text == s {
-			return true
-		}
-	}
-	return false
-}
-
-// winWord guesses every letter of the word on the board.
-func winWord(a *App, tt *ui.Tester) {
-	for _, r := range a.game.Word() {
-		if 'A' <= r && r <= 'Z' && !a.game.Guessed().Has(r) {
-			tt.Key(0, ui.KeyA+ui.Key(r-'A'))
-		}
-	}
-}
-
 // The Score chip keeps the old score while the points are in the card and
 // on their way, takes them as they land, and asks for no frames after.
 func TestTheScoreTakesTheWordsPointsAsTheyLand(t *testing.T) {

@@ -84,6 +84,8 @@ type App struct {
 	// ctx is the window's context, once the view is made, for what an action
 	// does outside the view: announcements and toasts. It is nil until then.
 	ctx *ui.Context
+	// sizes is what the stage sizes itself from, which the view makes.
+	sizes *sizes
 
 	// notice is the latest per-word message, or nil for the idle line. The
 	// end-of-match line is derived instead, by matchSummary.

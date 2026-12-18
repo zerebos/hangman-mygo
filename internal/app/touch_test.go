@@ -1,5 +1,3 @@
-//go:build ignore
-
 package app
 
 import (
@@ -11,9 +9,10 @@ import (
 )
 
 // touchTester is a window on a touch-first device.
-func touchTester(touch bool) (*App, *ui.Tester) {
+func touchTester(t *testing.T, touch bool) (*App, *ui.Tester) {
+	t.Helper()
 	a := New(settings.Settings{}, Options{TouchFirst: touch})
-	return a, ui.NewTester(a.View, 1000, 800)
+	return a, watched(t, a)
 }
 
 // keysMentioned reports whether the view teaches the keyboard: the
@@ -25,7 +24,7 @@ func keysMentioned(tt *ui.Tester) (bar, idle, enter bool) {
 // A touch-first device shows no shortcuts and names no keys, and asks for
 // a tap rather than typing.
 func TestATouchFirstDeviceIsNotTaughtTheKeyboard(t *testing.T) {
-	a, tt := touchTester(true)
+	a, tt := touchTester(t, true)
 	tt.Frame()
 	if bar, idle, _ := keysMentioned(tt); bar || idle || !shows(tt, idleHintTouch) {
 		t.Errorf("bar %v, typing hint %v, texts %q", bar, idle, tt.Texts())
@@ -48,7 +47,7 @@ func TestATouchFirstDeviceIsNotTaughtTheKeyboard(t *testing.T) {
 // A key pressed on a touch-first device means a keyboard is there after
 // all, so the window teaches it from then on.
 func TestAKeyPressBringsTheKeyboardBack(t *testing.T) {
-	_, tt := touchTester(true)
+	_, tt := touchTester(t, true)
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyL)
 	if bar, _, _ := keysMentioned(tt); !bar {
@@ -58,7 +57,7 @@ func TestAKeyPressBringsTheKeyboardBack(t *testing.T) {
 
 // Anywhere else the keyboard is taught from the start.
 func TestADesktopIsTaughtTheKeyboard(t *testing.T) {
-	_, tt := touchTester(false)
+	_, tt := touchTester(t, false)
 	tt.Frame()
 	if bar, idle, _ := keysMentioned(tt); !bar || !idle {
 		t.Errorf("bar %v, typing hint %v", bar, idle)

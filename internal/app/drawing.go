@@ -177,8 +177,3 @@ func (a *App) drawGallows(c *ui.Context, p palette) {
 		})
 	})
 }
-
-// gallowsLabel names the drawing for screen readers, which cannot see it.
-func gallowsLabel(wrong, budget int) string {
-	return fmt.Sprintf("The gallows, %d of %d wrong guesses", wrong, budget)
-}

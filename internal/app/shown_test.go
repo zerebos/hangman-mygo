@@ -127,8 +127,9 @@ func TestTypingGuessesAndTheViewFollows(t *testing.T) {
 	if !a.game.Guessed().Has('N') || !a.game.Guessed().Has('Q') {
 		t.Fatalf("guessed %q", a.game.Guessed())
 	}
-	if !tt.HasText("_ _ N _ N _") {
-		t.Errorf("the word does not show the N: %q", tt.Texts())
+	// Two cells of BANANA, and the played key.
+	if n := count(tt, "N"); n != 3 {
+		t.Errorf("N shows %d times: %q", n, tt.Texts())
 	}
 	if want := strings.Replace("N guesses left", "N", string(rune('0'+left-1)), 1); !tt.HasText(want) {
 		t.Errorf("no %q in %q", want, tt.Texts())
@@ -153,7 +154,18 @@ func TestEnterDealsOnlyOnceTheWordIsOver(t *testing.T) {
 	if a.game.WordNumber() != 2 {
 		t.Errorf("Enter after the win left word %d", a.game.WordNumber())
 	}
-	if blanks := strings.TrimSpace(strings.Repeat("_ ", len(a.game.Word()))); !tt.HasText(blanks) {
-		t.Errorf("the next word does not show as %q: %q", blanks, tt.Texts())
+	if !shows(tt, wordLabel(a.game.Word())) || count(tt, " ") != len(a.game.Word()) {
+		t.Errorf("the next word does not show as blanks: %q", tt.Texts())
 	}
+}
+
+// count is how many of the view's texts are exactly text.
+func count(tt *ui.Tester, text string) int {
+	n := 0
+	for _, t := range tt.Texts() {
+		if t == text {
+			n++
+		}
+	}
+	return n
 }

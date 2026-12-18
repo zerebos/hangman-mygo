@@ -1,5 +1,3 @@
-//go:build ignore
-
 package app
 
 import "github.com/egoist/mygo/ui"

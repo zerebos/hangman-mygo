@@ -28,14 +28,6 @@ func TestOnlyBeatingABestThatWasThereIsANewBest(t *testing.T) {
 	}
 }
 
-// onAStreak is a tester whose next win makes a streak of streak+1 against a
-// best of best, with a recorder for the cues.
-func onAStreak(streak, best uint32) (*App, *ui.Tester, *recorder) {
-	cues := &recorder{}
-	a := New(settings.Settings{Stats: stats.Stats{Streak: streak, BestStreak: best}}, Options{Speaker: cues})
-	return a, ui.NewTester(a.View, 1000, 800), cues
-}
-
 // The Best chip holds the beaten record a moment after the win, then takes
 // the new one and pops, with a chime, and asks for no frames after.
 func TestANewBestPopsTheBestChipWithAChime(t *testing.T) {

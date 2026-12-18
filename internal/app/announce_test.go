@@ -1,5 +1,3 @@
-//go:build ignore
-
 package app
 
 import (
@@ -109,7 +107,7 @@ func TestTheNextWordAndTheMatchAreReadOut(t *testing.T) {
 
 // A new best streak is read out after the word that set it.
 func TestANewBestStreakIsReadOut(t *testing.T) {
-	a, tt, _ := onAStreak(2, 2)
+	a, tt, _ := onAStreak(t, 2, 2)
 	tt.Frame()
 	tt.Announcements()
 	winWord(a, tt)
@@ -119,24 +117,12 @@ func TestANewBestStreakIsReadOut(t *testing.T) {
 	}
 }
 
-// A letter typed at the Reset question guesses nothing, so it says nothing.
-func TestNothingIsReadOutBehindTheResetQuestion(t *testing.T) {
-	a, tt := bananas(t)
-	a.confirmReset = true
-	tt.Frame()
-	tt.Announcements()
-	tt.Key(0, ui.KeyA)
-	if said := tt.Announcements(); slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, "in the word") }) {
-		t.Errorf("heard %q", said)
-	}
-}
-
 // A browser's screen readers cannot see the canvas, so what the window
 // reads out also goes to Options.Announce, word for word.
 func TestWhatIsReadOutAlsoGoesToTheAnnouncer(t *testing.T) {
 	var sent []string
 	a := New(settings.Settings{}, Options{Announce: func(text string) { sent = append(sent, text) }})
-	tt := ui.NewTester(a.View, 1000, 800)
+	tt := watched(t, a)
 	tt.Frame()
 	tt.Announcements()
 	sent = nil

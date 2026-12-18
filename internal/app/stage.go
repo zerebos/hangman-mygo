@@ -1,459 +1,420 @@
-//go:build ignore
-
 package app
 
 import (
 	"fmt"
+	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/zerebos/hangman-mygo/internal/game"
 )
 
+// The stage's styles that never change.
+var (
+	filled  = s.Of(s.Width(s.Fill), s.Height(s.Fill))
+	covered = s.Of(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0))
+	muted   = s.TextColor(s.Palette.TextMuted)
+	bold    = s.FontWeight(s.Bold)
+	glyph   = s.Of(bold, s.Font("monospace"))
+	keyFace = s.Of(bold, s.FontSize(16))
+	// keyRadius rounds the played keys as the theme rounds its buttons, so a
+	// key keeps its shape as it is played.
+	keyRadius = ui.DarkTheme().Radius
+)
+
 // stage is the scene the game is played on, centered in the window: the
 // gallows, the word under it, and the keyboard, which the result card takes
-// the place of once the word is over.
-func (a *App) stage(c *ui.Context, p palette) {
-	// The stage and the match's summary take turns filling the scene: the
-	// one going shrinks back and fades as the other comes forward.
-	ui.Box(c.Key("scene")).Grow(1).Clip().Children(func() {
-		if a.summaryShown {
-			ui.Column(c.Key("summary")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Transition(sceneSwap).
-				Children(func() { a.summary(c, p) })
-			return
-		}
-		ui.Column(c.Key("play")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Transition(sceneSwap).
-			Children(func() { a.board(c, p) })
+// the place of once the word is over. The stage and the match's summary
+// take turns filling the scene.
+func (a *App) stage() {
+	summary := a.view.Select(func(v *shown) bool { return v.SummaryShown })
+	ui.Box().Style(s.Grow(1), s.Overflow(s.Clip)).Children(func() {
+		ui.Show(summary, func() {
+			ui.Column().Style(covered).Children(a.summary)
+		}, func() {
+			ui.Column().Style(covered).Children(a.board)
+		})
 	})
 }
 
 // board is the game itself, in the shape the window has room for (see
-// boardShapeFor).
-func (a *App) board(c *ui.Context, p palette) {
-	w, h := c.Size()
-	switch boardShapeFor(w, h) {
-	case boardSideBySide:
-		ui.Row(c).Fill().Justify(ui.Center).Padding(4, stagePad, 8).Gap(sideGap).Children(func() {
-			gallowsW, _ := sideColumns(w)
-			ui.Column(c).Width(gallowsW).FillHeight().AlignItems(ui.Center).Gap(10).Children(func() {
-				a.scaffold(c, p)
+// boardShapeFor). A new shape makes the board anew, which only a window
+// resized across a threshold does.
+func (a *App) board() {
+	ui.DynamicOn(a.sizes.shape.Get, func(shape boardShape) {
+		switch shape {
+		case boardSideBySide:
+			ui.Row().Style(filled, s.Justify(s.Center), s.Padding(4, stagePad, 8), s.Gap(sideGap)).Children(func() {
+				ui.Column().Style(s.Width(a.sizes.gallowsW), s.Height(s.Fill), s.Align(s.Center), s.Gap(10)).
+					Children(a.scaffold)
+				// The word's column is tighter than a stacked board's, because
+				// the longest word with its clue needs every pixel of a short
+				// page.
+				ui.Column().Style(s.Width(a.sizes.room), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(6)).
+					Children(a.puzzle)
 			})
-			// The word's column is tighter than a stacked board's, because
-			// the longest word with its clue needs every pixel of a short
-			// page.
-			ui.Column(c).Width(a.stageRoom(c)).FillHeight().Justify(ui.Center).AlignItems(ui.Center).Gap(6).
-				Children(func() { a.puzzle(c, p) })
-		})
-	case boardScrolled:
-		// A scroll has no height to give, so the gallows keeps its least.
-		ui.Scroll(c.Key("board-scroll")).Fill().AlignItems(ui.Center).Padding(4, stagePad, 12).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(stageW).AlignItems(ui.Center).Gap(10).Children(func() {
-				a.scaffold(c, p)
-				a.puzzle(c, p)
+		case boardScrolled:
+			// A scroll has no height to give, so the gallows keeps its least.
+			ui.ScrollView().Style(filled, s.Align(s.Center), s.Padding(4, stagePad, 12)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.MaxWidth(stageW), s.Align(s.Center), s.Gap(10)).Children(func() {
+					a.scaffold()
+					a.puzzle()
+				})
 			})
-		})
-	default:
-		ui.Column(c).Fill().AlignItems(ui.Center).Padding(4, stagePad, 12).Children(func() {
-			ui.Column(c).FillHeight().FillWidth().MaxWidth(stageW).AlignItems(ui.Center).Gap(10).Children(func() {
-				a.scaffold(c, p)
-				a.puzzle(c, p)
+		default:
+			ui.Column().Style(filled, s.Align(s.Center), s.Padding(4, stagePad, 12)).Children(func() {
+				ui.Column().Style(filled, s.MaxWidth(stageW), s.Align(s.Center), s.Gap(10)).Children(func() {
+					a.scaffold()
+					a.puzzle()
+				})
 			})
-		})
-	}
+		}
+	})
 }
 
 // scaffold is the gallows and what it has cost so far: the pips and the
 // missed letters.
-func (a *App) scaffold(c *ui.Context, p palette) {
-	a.drawGallows(c, p)
-	a.pips(c, p)
-	a.missed(c, p)
+func (a *App) scaffold() {
+	a.drawGallows()
+	a.pips()
+	a.missed()
 }
 
 // puzzle is the word and what plays it: the feedback line, and the keyboard
-// or the result card.
-func (a *App) puzzle(c *ui.Context, p palette) {
-	a.word(c, p)
-	a.feedback(c, p)
-	// The keyboard and the result card take turns in one slot. The one
-	// going folds away under the one coming, and the slot springs to the new
-	// one's height, which carries the rows above with it.
-	a.glideOn(ui.Column(c.Key("bottom")).AlignItems(ui.Center)).Children(func() {
-		if a.game.IsWordOver() {
-			ui.Column(c.Key("result")).Transition(cardSwap).Children(func() { a.result(c, p) })
-		} else {
-			ui.Column(c.Key("keys")).AlignItems(ui.Center).Gap(keyGap).Transition(keysSwap).Children(func() {
-				a.keyboard(c, p)
-				a.actions(c, p)
+// or the result card, which take turns in one slot.
+func (a *App) puzzle() {
+	a.word()
+	a.feedback()
+	over := a.view.Select(func(v *shown) bool { return v.WordOver })
+	ui.Column().Style(s.Align(s.Center)).Children(func() {
+		ui.Show(over, a.result, func() {
+			ui.Column().Style(s.Align(s.Center), s.Gap(keyGap)).Children(func() {
+				a.keyboard()
+				a.actions()
 			})
-		}
+		})
 	})
 }
 
 // pips is one dot per wrong guess the budget allows, under the gallows,
-// with the count of guesses left beside them.
-func (a *App) pips(c *ui.Context, p palette) {
-	wrong, budget := a.game.WrongGuesses(), a.game.GuessBudget()
-	// It wraps the count under the pips in the narrow gallows column of a
-	// short page.
-	a.glideOn(ui.Row(c.Key("pips")).FillWidth().Wrap().Justify(ui.Center).AlignItems(ui.Center).Gap(14)).Children(func() {
-		ui.Row(c).Gap(6).Children(func() {
-			for step := range budget {
-				fill := p.TextMuted.Alpha(0.25)
-				if step < wrong {
-					fill = p.Danger
+// with the count of guesses left beside them. It wraps the count under the
+// pips in the narrow gallows column of a short page.
+func (a *App) pips() {
+	budget := a.view.Select(func(v *shown) int { return v.Budget })
+	wrong := a.view.Select(func(v *shown) int { return v.Wrong })
+	left := a.view.Select(func(v *shown) int { return v.Left })
+	over := a.view.Select(func(v *shown) bool { return v.WordOver })
+	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Justify(s.Center), s.Align(s.Center), s.Gap(14)).Children(func() {
+		ui.Row().Style(s.Gap(6)).Children(func() {
+			// The budget changes only with the word list, so its pips are
+			// made anew then.
+			ui.DynamicOn(budget.Get, func(n int) {
+				for step := range n {
+					ui.Box().Style(s.Width(pipSize), s.Height(pipSize), s.Radius(pipSize/2), s.Background(func() s.Color {
+						if step < wrong.Get() {
+							return s.Palette.Danger
+						}
+						return s.Palette.TextMuted.Alpha(0.25)
+					}))
 				}
-				ui.Box(c.Key(step)).Size(pipSize, pipSize).Children(func() {
-					// The pip the last wrong guess filled pulses: a halo
-					// behind it grows past it and fades out, so it ends
-					// invisible, and being absolute it moves nothing else.
-					if step+1 == wrong {
-						halo := ui.Box(c.Key("halo")).Absolute().Top(0).Left(0).Size(pipSize, pipSize).
-							Radius(pipSize / 2).Background(p.Danger)
-						t := once(halo, "pulse", a.run(wrong), pipPulse, ui.EaseOut)
-						grow := 1 + 2*pipHalo/pipSize*t
-						halo.Scale(grow, grow)
-						halo.Opacity(pipHaloFade * (1 - t))
-					}
-					dot := ui.Box(c.Key("dot")).Fill().Radius(pipSize / 2).Background(fill)
-					// The pip pops as it turns red, so the eye catches which
-					// one it was.
-					if step+1 == wrong {
-						pop := dot.Keyframes("pop", pipPop, ui.KeyframeOptions{Run: uint64(wrong)})
-						dot.Scale(pop, pop)
-					}
-				})
-			}
+			})
 		})
-		left := a.game.RemainingGuesses()
-		s := "es"
-		if left == 1 {
-			s = ""
-		}
-		color := p.TextMuted
-		if left <= 2 && !a.game.IsWordOver() {
-			color = p.Danger
-		}
-		// One line, and wide enough for "10 guesses left", so the row's spring
-		// never wraps it as the count loses a digit.
-		ui.Textf(c, "%d guess%s left", left, s).FontSize(12).TextColor(color).SingleLine().MinWidth(96)
+		// One line, and wide enough for "10 guesses left", so the row never
+		// wraps it as the count loses a digit.
+		ui.Text(func() string {
+			if n := left.Get(); n != 1 {
+				return fmt.Sprintf("%d guesses left", n)
+			}
+			return "1 guess left"
+		}).Style(s.FontSize(12), s.SingleLine(true), s.MinWidth(96), s.TextColor(func() s.Color {
+			if left.Get() <= 2 && !over.Get() {
+				return s.Palette.Danger
+			}
+			return s.Palette.TextMuted
+		}))
 	})
 }
 
-// missed is the letters guessed wrong, as small tiles under the gallows. A
-// wrong guess flies here from its key, and the tiles already here make room.
+// missed is the letters guessed wrong, as small tiles under the gallows.
 // The row keeps its height while empty, so the first miss moves nothing. It
 // wraps onto a second row in the narrow gallows column of a short page.
-func (a *App) missed(c *ui.Context, p palette) {
-	a.glideOn(ui.Row(c.Key("missed")).FillWidth().MinHeight(26).Gap(6).Wrap().Justify(ui.Center).AlignItems(ui.Center)).Children(func() {
-		for r := 'A'; r <= 'Z'; r++ {
-			if keyStateOf(a.game, r) != keyWrong {
-				continue
+func (a *App) missed() {
+	letters := a.view.SelectFunc(func(v *shown) []rune {
+		var out []rune
+		for i, k := range v.Keys {
+			if k == keyWrong {
+				out = append(out, rune('A'+i))
 			}
-			tile := ui.Box(c.Key(r)).Size(26, 26).Center().Radius(6).Label(playedLabel(r, keyWrong)).Background(p.Danger.Alpha(0.15)).
-				Border(1, p.Danger.Alpha(0.5))
-			if r == a.lastGuess {
-				tile.Transition(a.flight(r, 0))
-			} else {
-				a.glideOn(tile)
-			}
-			tile.Children(func() {
-				ui.Text(c, string(r)).FontSize(13).Bold().TextColor(p.Danger)
-			})
 		}
+		return out
+	}, slices.Equal)
+	tile := s.Of(s.Width(26), s.Height(26), s.Align(s.Center), s.Justify(s.Center), s.Radius(6),
+		s.Background(s.Palette.Danger.Alpha(0.15)), s.BorderWidth(1), s.BorderColor(s.Palette.Danger.Alpha(0.5)))
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(26), s.Gap(6), s.Wrap(true), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+		ui.For(letters, func(r rune) rune { return r }, func(r rune) {
+			ui.Box().Style(tile).Label(playedLabel(r, keyWrong)).Children(func() {
+				ui.Text(string(r)).Style(s.FontSize(13), bold, s.TextColor(s.Palette.Danger))
+			})
+		})
 	})
 }
 
 // word is the puzzle: the category above it, the letters, and the clue
-// under it once asked for.
-func (a *App) word(c *ui.Context, p palette) {
-	// The word has a fresh identity for every word dealt, so a new word
-	// slides in as the old one slides out rather than swapping on the spot.
-	a.glideOn(ui.Box(c.Key("word-slot"))).Children(func() {
-		ui.Column(c.Key(a.deal)).AlignItems(ui.Center).Gap(8).Padding(6, 0).Transition(wordSwap).Children(func() {
-			a.wordBody(c, p)
+// under it once asked for. Each word dealt is made anew, so its cells are
+// the word's own.
+func (a *App) word() {
+	deal := a.view.Select(func(v *shown) int { return v.Deal })
+	ui.Box().Children(func() {
+		ui.DynamicOn(deal.Get, func(int) {
+			ui.Column().Style(s.Align(s.Center), s.Gap(8), s.Padding(6, 0)).Children(a.wordBody)
 		})
 	})
 }
 
-func (a *App) wordBody(c *ui.Context, p palette) {
-	{
-		if category := a.game.Category(); category != "" {
-			ui.Text(c, category).FontSize(11).Bold().TextColor(p.TextMuted).Padding(2, 10).
-				Radius(999).Border(1, p.Border)
-		}
-		cells := a.game.Cells()
+// wordBody is the word dealt last. It reads the word's cells once, because a
+// word keeps its letters and their places, and follows only which of them
+// show.
+func (a *App) wordBody() {
+	dealt := a.view.Peek()
+	category := a.view.Select(func(v *shown) string { return v.Category })
+	ui.Show(func() bool { return category.Get() != "" }, func() {
+		ui.Text(category).Style(s.FontSize(11), bold, muted, s.Padding(2, 10), s.Radius(999),
+			s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+	})
+	scale := ui.NewMemo(func() float32 {
 		least := float32(minWordScale)
-		if w, h := c.Size(); boardShapeFor(w, h) == boardSideBySide {
+		if a.sizes.shape.Get() == boardSideBySide {
 			least = sideMinWordScale
 		}
-		scale := wordScale(a.stageRoom(c), cells, least)
-		row := ui.Row(c.Key("word")).Wrap().Justify(ui.Center).Gap(wordGap * scale).Label(wordLabel(a.game.Word()))
-		// A wrong guess shakes the word. Below one wrong guess there is no
-		// shake at all, so the row does not twitch as a word is dealt.
-		if wrong := a.game.WrongGuesses(); wrong > 0 {
-			row.Translate(row.Keyframes("shake", shakeFrames, ui.KeyframeOptions{Run: uint64(wrong)}), 0)
+		return wordScale(a.sizes.room.Get(), dealt.Cells, least)
+	})
+	ui.Row().Style(s.Wrap(true), s.Justify(s.Center), s.Gap(func() float32 { return wordGap * scale.Get() })).
+		Label(wordLabel(dealt.Word)).Children(func() {
+		for i, cell := range dealt.Cells {
+			a.wordCell(i, cell, scale)
 		}
-		row.Children(func() {
-			lost := a.game.Result() == game.Lost
-			// A letter's occurrences stagger against each other rather than
-			// against the word, so guessing the only E of a long word does
-			// not wait out the cells in front of it.
-			occurrence := 0
-			for i, cell := range cells {
-				fresh := -1
-				if a.lastGuess != 0 && cell.Value == a.lastGuess && cell.Revealed {
-					fresh, occurrence = occurrence, occurrence+1
-				}
-				a.wordCell(c.Key(i), p, i, cell, fresh, lost, scale)
-			}
-		})
-		// The clue opens a line for itself, so the rows under it move down
-		// to make room instead of jumping.
-		if clue := a.game.Clue(); a.clueShown && clue != "" {
-			ui.Text(c.Key("clue"), clue).FontSize(14).Italic().TextAlign(ui.Center).TextColor(p.TextMuted).
-				MaxWidth(560).Transition(clueReveal)
+	})
+	// The clue opens a line for itself.
+	clue := a.view.Select(func(v *shown) string {
+		if v.ClueShown {
+			return v.Clue
 		}
-	}
+		return ""
+	})
+	ui.Show(func() bool { return clue.Get() != "" }, func() {
+		ui.Text(clue).Style(s.FontSize(14), s.Italic(true), s.TextAlign(s.Center), muted, s.MaxWidth(560))
+	})
 }
 
-// wordCell is one character of the word: the glyph, and the rule it sits on.
-// On a loss the letters the player never guessed are marked, because they
-// are the answer rather than their work.
-//
-// index is the cell's place in the word, which is its place in the win
-// reveal. fresh is its place among the cells the last guess turned over, or
-// -1 when the last guess did not touch it. scale is how much the word
-// shrinks to fit on one line (see wordScale).
-func (a *App) wordCell(c *ui.Context, p palette, index int, cell game.Cell, fresh int, lost bool, scale float32) {
-	missed := lost && cell.Guessable && !a.game.Guessed().Has(cell.Value)
-	glyph, rule := p.Text, p.TextMuted.Alpha(0.4)
-	switch {
-	case missed:
-		glyph, rule = p.Danger, p.Danger.Alpha(0.7)
-	case cell.Revealed:
-		rule = p.Text.Alpha(0.55)
-	}
-	width := cellW * scale
-	if !cell.Guessable {
-		// A space or a slash is not a blank to fill in.
-		width /= 2
-	}
-	ui.Column(c).Width(width).AlignItems(ui.Center).Gap(6).Children(func() {
-		text := " "
-		if cell.Revealed {
-			text = string(cell.Value)
+// wordCell is the index-th character of the word: the glyph, and the rule
+// it sits on. On a loss the letters the player never guessed are marked,
+// because they are the answer rather than their work. scale is how much the
+// word shrinks to fit on one line (see wordScale).
+func (a *App) wordCell(index int, cell game.Cell, scale *ui.Memo[float32]) {
+	revealed := a.view.Select(func(v *shown) bool { return index < len(v.Cells) && v.Cells[index].Revealed })
+	missed := a.view.Select(func(v *shown) bool {
+		return v.Result == game.Lost && cell.Guessable && v.Keys[cell.Value-'A'] != keyCorrect
+	})
+	width := func() float32 {
+		w := cellW * scale.Get()
+		if !cell.Guessable {
+			// A space or a slash is not a blank to fill in.
+			w /= 2
 		}
+		return w
+	}
+	face := s.Of(glyph, s.Height(func() float32 { return cellH * scale.Get() }),
+		s.FontSize(func() float32 { return 40 * scale.Get() }))
+	ui.Column().Style(s.Width(width), s.Align(s.Center), s.Gap(6)).Children(func() {
 		// A revealed glyph is a new element rather than the hidden one with
 		// new text, because a shared element flies only as it appears.
-		key := "hidden"
-		if cell.Revealed {
-			key = "shown"
-		}
-		g := ui.Text(c.Key(key), text).Height(cellH * scale).FontSize(40 * scale).Bold().Font("monospace").TextColor(glyph)
-		// Every cell the last guess filled flies in from its key, the n-th
-		// one from the key's n-th stand-in (see key). The rest of a won word
-		// resolves left to right as the flourish for finishing it.
-		switch {
-		case fresh >= 0:
-			g.Transition(a.flight(cell.Value, fresh))
-		case a.game.IsWon():
-			winReveal.play(g, "win", uint64(a.game.WordNumber()), index)
-		}
+		ui.Show(revealed, func() {
+			ui.Text(string(cell.Value)).Style(face, s.TextColor(func() s.Color {
+				if missed.Get() {
+					return s.Palette.Danger
+				}
+				return s.Palette.Text
+			}))
+		}, func() {
+			ui.Text(" ").Style(face)
+		})
 		if cell.Guessable {
-			ui.Box(c).FillWidth().Height(ruleH).Radius(2).Background(rule)
+			ui.Box().Style(s.Width(s.Fill), s.Height(ruleH), s.Radius(2), s.Background(func() s.Color {
+				switch {
+				case missed.Get():
+					return s.Palette.Danger.Alpha(0.7)
+				case revealed.Get():
+					return s.Palette.Text.Alpha(0.55)
+				}
+				return s.Palette.TextMuted.Alpha(0.4)
+			}))
 		}
 	})
 }
 
 // feedback is the line under the word: the latest notice, or the idle hint
 // while there is nothing to report. A finished word says its piece in the
-// result card instead.
-func (a *App) feedback(c *ui.Context, p palette) {
-	// Full width whatever it says, so its spring never squeezes the text
-	// while the line is empty during a result.
-	a.glideOn(ui.Row(c.Key("feedback")).FillWidth().Height(24).Justify(ui.Center).AlignItems(ui.Center)).Children(func() {
-		text, color, italic := idleHint, p.TextMuted, false
-		if !a.keysTaught() {
-			text = idleHintTouch
+// result card instead. It is full width whatever it says, so it never
+// squeezes the text while the line is empty.
+func (a *App) feedback() {
+	// line is what the feedback line says: a notice, or the idle hint.
+	type line struct {
+		text       string
+		idle, good bool
+	}
+	said := a.view.Select(func(v *shown) line {
+		switch {
+		case v.WordOver:
+			return line{}
+		case v.Notice != (notice{}):
+			return line{text: v.Notice.text, good: v.Notice.good}
+		case !v.KeysTaught:
+			return line{text: idleHintTouch, idle: true}
 		}
-		switch n := a.notice; {
-		case a.game.IsWordOver():
-			text = ""
-		case n != nil:
-			text, color, italic = n.text, p.Danger, true
-			if n.good {
-				color = p.Success
-			}
-		}
+		return line{text: idleHint, idle: true}
+	})
+	ui.Row().Style(s.Width(s.Fill), s.Height(24), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
 		// One text whose content crossfades as the notice changes.
-		line := ui.Text(c.Key("notice"), text).FontSize(13).TextColor(color).SingleLine().
+		ui.Text(func() string { return said.Get().text }).Style(s.FontSize(13), s.SingleLine(true),
+			s.Italic(func() bool { return !said.Get().idle }),
+			s.TextColor(func() s.Color {
+				switch n := said.Get(); {
+				case n.idle:
+					return s.Palette.TextMuted
+				case n.good:
+					return s.Palette.Success
+				}
+				return s.Palette.Danger
+			})).
 			ContentTransition(ui.ContentTransition{})
-		if italic {
-			line.Italic()
-		}
 	})
 }
 
-// keyboard is the alphabet in rows, two of thirteen wherever they fit.
-func (a *App) keyboard(c *ui.Context, p palette) {
-	perRow, _ := a.keyboardLayout(c)
-	ui.Column(c).Gap(keyGap).Children(func() {
-		for start := 0; start < 26; start += perRow {
-			ui.Row(c).Gap(keyGap).Children(func() {
-				for i := start; i < min(start+perRow, 26); i++ {
-					a.key(c, p, rune('A'+i))
-				}
-			})
-		}
+// keyboard is the alphabet in rows, two of thirteen wherever they fit. It is
+// made anew for each word, whose letters the keys carry stand-ins for (see
+// key), and when the room changes how many keys a row holds.
+func (a *App) keyboard() {
+	type layout struct{ deal, perRow int }
+	deal := a.view.Select(func(v *shown) int { return v.Deal })
+	at := ui.NewMemo(func() layout { return layout{deal.Get(), a.sizes.keys.Get().perRow} })
+	ui.Column().Style(s.Gap(keyGap)).Children(func() {
+		ui.DynamicOn(at.Get, func(l layout) {
+			for start := 0; start < 26; start += l.perRow {
+				ui.Row().Style(s.Gap(keyGap)).Children(func() {
+					for i := start; i < min(start+l.perRow, 26); i++ {
+						a.key(rune('A' + i))
+					}
+				})
+			}
+		})
 	})
 }
 
 // key is one letter key. A key already played is a plain tile in the color
-// its guess earned rather than a button, so clicking it again does nothing.
-func (a *App) key(c *ui.Context, p palette, letter rune) {
-	_, keySize := a.keyboardLayout(c)
+// its guess earned rather than a button, so clicking it again does nothing,
+// and it says what it is to assistive technology itself: the letter, and
+// what its guess found.
+func (a *App) key(letter rune) {
 	label := string(letter)
-	state := keyStateOf(a.game, letter)
-	if state == keyAvailable {
-		// The key is where its letter flies from once it is guessed: into
-		// the word if it is there, and onto the missed row if it is not.
-		//
-		// A shared element pairs one element going with one coming, so a
-		// key can start only one flight. A letter that fills several cells
-		// needs one start for each, so the key carries a stand-in for each
-		// cell after the first: a copy of its face under it, unseen until
-		// the guess takes all of them away at once and each flies to its
-		// own cell.
-		ui.Box(c.Key(letter)).Size(keySize, keySize).Children(func() {
-			for n := 1; n < occurrences(a.game.Word(), letter); n++ {
-				ui.Box(c.Key(n)).Absolute().Top(0).Left(0).Size(keySize, keySize).Center().
-					Radius(p.Radius).Background(p.Surface).Border(1, p.Border).
-					IgnoreInput(true).AccessHidden(true).Transition(a.flight(letter, n)).
-					Children(func() { ui.Text(c, label).Bold().FontSize(16) })
-			}
-			if ui.Button(c.Key("key"), label).Size(keySize, keySize).Padding(0).Bold().FontSize(16).
-				Transition(a.flight(letter, 0)).
-				Tooltip("Guess " + label).Clicked() {
-				a.guess(letter)
-			}
+	state := a.view.Select(func(v *shown) keyState { return v.Keys[letter-'A'] })
+	size := func() float32 { return a.sizes.keys.Get().size }
+	square := s.Of(s.Width(size), s.Height(size))
+	ui.Show(func() bool { return state.Get() == keyAvailable }, func() {
+		ui.Box().Style(square).Children(func() {
+			ui.Button(label).Style(square, s.Padding(0), keyFace).Tooltip("Guess " + label).
+				OnClick(func() { a.guess(letter) })
 		})
-		return
-	}
-	fill := p.Success
-	if state == keyWrong {
-		fill = p.Danger
-	}
-	bg, border, text := fill.Alpha(0.85), fill, ui.Hex("#ffffff")
-	// A played key is a tile rather than a button, so it says what it is to
-	// assistive technology itself: the letter, and what its guess found.
-	tile := ui.Box(c.Key(letter)).Size(keySize, keySize).Center().Radius(p.Radius).Label(playedLabel(letter, state))
-	// The key the last guess played fades from an unplayed key's colors into
-	// the ones its guess earned, rather than snapping to them.
-	if letter == a.lastGuess {
-		t := once(tile, "settle", a.run(guessCount(a.game)), keySettle, ui.EaseInOut)
-		bg, border, text = p.Surface.MixOklab(bg, t), p.Border.MixOklab(border, t), p.Text.MixOklab(text, t)
-	}
-	tile.Background(bg).Border(1, border).Children(func() {
-		ui.Text(c, label).Bold().FontSize(16).TextColor(text)
+	}, func() {
+		fill := func() s.Color {
+			if state.Get() == keyWrong {
+				return s.Palette.Danger
+			}
+			return s.Palette.Success
+		}
+		ui.Box().Style(square, s.Align(s.Center), s.Justify(s.Center), s.Radius(keyRadius),
+			s.Background(func() s.Color { return fill().Alpha(0.85) }), s.BorderWidth(1), s.BorderColor(fill)).
+			Label(func() string { return playedLabel(letter, state.Get()) }).Children(func() {
+			ui.Text(label).Style(keyFace, s.TextColor(s.Hex("#ffffff")))
+		})
 	})
 }
 
 // actions is the row under the keyboard: the two ways to get help, and
 // giving up.
-func (a *App) actions(c *ui.Context, p palette) {
-	ui.Row(c).Gap(8).Padding(6, 0, 0).Children(func() {
-		if iconButton(c, "hint", iconEye, "Hint").Disabled(!a.game.CanHint()).
-			Tooltip(hintTooltipFor(a.game) + " (" + chord("H") + ")").Clicked() {
-			a.hint()
-		}
-		if iconButton(c, "clue", iconInfo, "Clue").Disabled(!canShowClue(a.game, a.clueShown)).
-			Tooltip(clueTooltipFor(a.game, a.clueShown) + " (" + chord("L") + ")").Clicked() {
-			a.showClue()
-		}
-		if iconButton(c, "give-up", iconFlag, "Give up").
-			Tooltip("Give up on this word — counts as a loss (" + chord(giveUpLetter) + ")").Clicked() {
-			a.giveUp()
-		}
-	})
-}
-
-// pointsPill is the points the word earned, beside the result's headline.
-// They stay for as long as the card does. A copy of their text lies over
-// them until it flies to the Score chip (see pointsFlight), and the pill's
-// own text stays clear until then, so the two never draw over each other.
-func (a *App) pointsPill(c *ui.Context, tone ui.Color) {
-	copyShown := a.pointsNow == pointsInCard && !c.Preferences().ReduceMotion
-	text := tone
-	if copyShown {
-		text = tone.Alpha(0)
-	}
-	label := a.points.label()
-	ui.Box(c.Key("points")).Children(func() {
-		ui.Text(c.Key("pill"), label).FontSize(20).Bold().TextColor(text).
-			Padding(0, 10).Radius(999).Background(tone.Alpha(0.15)).SingleLine()
-		if copyShown {
-			ui.Text(c.Key("copy"), label).Absolute().Top(0).Left(0).FontSize(20).Bold().
-				TextColor(tone).Padding(0, 10).SingleLine().AccessHidden(true).
-				Transition(a.pointsInFlight())
-		}
+func (a *App) actions() {
+	ui.Row().Style(s.Gap(8), s.Padding(6, 0, 0)).Children(func() {
+		iconButton(iconEye, "Hint").
+			Disabled(a.view.Select(func(v *shown) bool { return !v.CanHint })).
+			Tooltip(a.view.Select(func(v *shown) string { return v.HintTooltip + " (" + chord("H") + ")" })).
+			OnClick(a.hint)
+		iconButton(iconInfo, "Clue").
+			Disabled(a.view.Select(func(v *shown) bool { return !v.CanShowClue })).
+			Tooltip(a.view.Select(func(v *shown) string { return v.ClueTooltip + " (" + chord("L") + ")" })).
+			OnClick(a.showClue)
+		iconButton(iconFlag, "Give up").
+			Tooltip("Give up on this word — counts as a loss (" + chord(giveUpLetter) + ")").
+			OnClick(a.giveUp)
 	})
 }
 
 // iconButton is a button with an icon before its label.
-func iconButton(c *ui.Context, key string, icon *ui.SVG, label string) ui.Element {
-	return ui.Button(c.Key(key), "").Label(label).Children(func() {
-		ui.Icon(c, icon)
-		ui.Text(c, label).SingleLine()
+func iconButton(icon *ui.SVG, label string) ui.Element {
+	return ui.Button("").Label(label).Children(func() {
+		ui.Icon(icon)
+		ui.Text(label).Style(s.SingleLine(true))
 	})
 }
 
 // result is the card that takes the keyboard's place once the word is over:
 // what happened, what the word was, and what comes next.
-func (a *App) result(c *ui.Context, p palette) {
-	won := a.game.IsWon()
-	headline := gameLost
-	if won {
-		headline = gameWon
+func (a *App) result() {
+	won := a.view.Select(func(v *shown) bool { return v.Result == game.Won })
+	tone := func() s.Color {
+		if won.Get() {
+			return s.Palette.Success
+		}
+		return s.Palette.Danger
 	}
-	if a.notice != nil {
-		headline = a.notice.text
-	}
-	tone := p.Danger
-	if won {
-		tone = p.Success
-	}
-	ui.Column(c).Width(rowWidth(a.keyboardLayout(c))).Gap(14).Padding(18, 22).Radius(14).
-		Background(tone.Alpha(0.1)).Border(1, tone.Alpha(0.45)).Children(func() {
-		ui.Column(c).Gap(4).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-				ui.Text(c, headline).FontSize(20).Bold().TextColor(tone)
-				if won && a.points.points > 0 && a.points.deal == a.deal {
-					a.pointsPill(c, tone)
-				}
+	headline := a.view.Select(func(v *shown) string {
+		switch {
+		case v.Notice != (notice{}):
+			return v.Notice.text
+		case v.Result == game.Won:
+			return gameWon
+		}
+		return gameLost
+	})
+	matchOver := a.view.Select(func(v *shown) bool { return v.MatchOver })
+	taught := a.view.Select(func(v *shown) bool { return v.KeysTaught })
+	ui.Column().Style(s.Width(func() float32 { k := a.sizes.keys.Get(); return rowWidth(k.perRow, k.size) }),
+		s.Gap(14), s.Padding(18, 22), s.Radius(14), s.BorderWidth(1),
+		s.Background(func() s.Color { return tone().Alpha(0.1) }),
+		s.BorderColor(func() s.Color { return tone().Alpha(0.45) })).Children(func() {
+		ui.Column().Style(s.Gap(4)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
+				ui.Text(headline).Style(s.FontSize(20), bold, s.TextColor(tone))
 			})
-			ui.Text(c, "The word was "+a.game.Word()).TextColor(p.Text)
+			ui.Text(a.view.Select(func(v *shown) string { return "The word was " + v.Word }))
 		})
-		if a.game.IsMatchOver() {
+		ui.Show(matchOver, func() {
 			// The last word of the match: the button leads to its summary
 			// rather than to a next word there is not.
-			ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
-				ui.Text(c, "That was the last word of the match.").FontSize(13).TextColor(p.TextMuted)
-				ui.Spacer(c)
-				if ui.PrimaryButton(c.Key("see-match"), "See the match").Padding(10, 22).Tooltip("See the match (Enter)").Clicked() {
-					a.showSummary()
-				}
+			ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
+				ui.Text("That was the last word of the match.").Style(s.FontSize(13), muted)
+				ui.Spacer()
+				ui.PrimaryButton("See the match").Style(s.Padding(10, 22)).Tooltip("See the match (Enter)").
+					OnClick(a.showSummary)
 			})
-			return
-		}
-		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
-			if a.keysTaught() {
-				ui.Text(c, "Press Enter for the next word.").FontSize(13).TextColor(p.TextMuted)
-			}
-			ui.Spacer(c)
-			if ui.PrimaryButton(c.Key("next"), "New Game").Padding(10, 22).Tooltip("Next word (Enter)").Clicked() {
-				a.nextWord()
-			}
+		}, func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
+				ui.Show(taught, func() {
+					ui.Text("Press Enter for the next word.").Style(s.FontSize(13), muted)
+				})
+				ui.Spacer()
+				ui.PrimaryButton("New Game").Style(s.Padding(10, 22)).Tooltip("Next word (Enter)").
+					OnClick(a.nextWord)
+			})
 		})
 	})
 }
@@ -471,4 +432,9 @@ func playedLabel(letter rune, state keyState) string {
 		return string(letter) + ", in the word"
 	}
 	return string(letter) + ", not in the word"
+}
+
+// gallowsLabel names the drawing for screen readers, which cannot see it.
+func gallowsLabel(wrong, budget int) string {
+	return fmt.Sprintf("The gallows, %d of %d wrong guesses", wrong, budget)
 }
