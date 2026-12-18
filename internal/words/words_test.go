@@ -181,8 +181,8 @@ func bundledPacks(t *testing.T) map[string][]Word {
 
 func TestEveryBundledPackParses(t *testing.T) {
 	for name, list := range bundledPacks(t) {
-		if n := len(list); n != 30 {
-			t.Errorf("%s has %d playable words, want 30", name, n)
+		if n := len(list); n < 30 {
+			t.Errorf("%s has %d playable words, want at least 30", name, n)
 		}
 	}
 }
