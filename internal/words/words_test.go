@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -179,10 +180,32 @@ func bundledPacks(t *testing.T) map[string][]Word {
 	return packs
 }
 
-func TestEveryBundledPackParses(t *testing.T) {
+// A match deals ten words at random and remembers nothing of the last one,
+// so two matches in a row share about 100 / n of them. At 100 that is one.
+func TestEveryBundledPackParsesAndHoldsAHundredWords(t *testing.T) {
 	for name, list := range bundledPacks(t) {
-		if n := len(list); n < 30 {
-			t.Errorf("%s has %d playable words, want at least 30", name, n)
+		if n := len(list); n < 100 {
+			t.Errorf("%s has %d playable words, want at least 100", name, n)
+		}
+	}
+}
+
+// bundledCategories is every category a bundled word may have. One short
+// list keeps the category a real hint, where a category for each word would
+// only restate the clue.
+var bundledCategories = []string{
+	"Actions", "Animals", "Art and books", "Body and health", "Clothing",
+	"Describing people", "Describing things", "Food and drink", "History", "Home",
+	"Ideas", "Music", "Nature", "Objects", "People", "Places", "Plants", "Science",
+	"Sport and games", "Technology", "Transport", "Words about words",
+}
+
+func TestEveryBundledCategoryIsOnTheList(t *testing.T) {
+	for name, list := range bundledPacks(t) {
+		for _, w := range list {
+			if !slices.Contains(bundledCategories, w.Category) {
+				t.Errorf("%s: %s has category %q", name, w.Word, w.Category)
+			}
 		}
 	}
 }

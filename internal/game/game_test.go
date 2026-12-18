@@ -48,8 +48,9 @@ func loseCurrentGame(g *Game) {
 }
 
 // wrongLetters is as many letters as the budget allows, none of them in the
-// current word. The longest bundled word has eleven distinct letters, so
-// there are always more than the ten the most generous budget spends.
+// current word. Only a word of more than 16 distinct letters would leave
+// fewer than the ten the most generous budget spends, and no bundled word
+// comes close.
 func wrongLetters(g *Game) []rune {
 	var out []rune
 	for r := 'A'; r <= 'Z' && len(out) < g.GuessBudget(); r++ {

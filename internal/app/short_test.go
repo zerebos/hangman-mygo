@@ -1,11 +1,15 @@
 package app
 
 import (
-	"fmt"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/zerebos/hangman-mygo/internal/game"
+	"github.com/zerebos/hangman-mygo/internal/words"
 )
 
 func TestTheBoardTakesAShapeThatFitsThePage(t *testing.T) {
@@ -56,21 +60,58 @@ func fits(t *testing.T, tt *ui.Tester, w, h float32, s string) {
 // included, and the result card once the word is won. On the narrowest of
 // them the chips stay in the bar, and the wordmark makes room.
 func TestAPhoneOnItsSideFitsTheWholeBoard(t *testing.T) {
-	// The longest words of the bundled packs, with a category and a clue
-	// shown, so each takes all the height a word can.
-	longest := []string{"Floccinaucinihilipilification", "Verisimilitude", "Jigsaw Puzzle"}
+	tallest := tallestBundledWords()
 	for _, size := range [][2]float32{{844, 390}, {667, 375}, {sideBySideW, 375}} {
-		for _, word := range longest {
+		for _, word := range tallest {
 			sideways(t, size[0], size[1], word)
 		}
 	}
 }
 
+// tallestBundledWords is the longest word of each bundled pack and the
+// longest phrase, which can wrap at its space, each given the longest
+// category and the longest clue of any pack, so each takes the most height a
+// bundled word can.
+func tallestBundledWords() []words.Word {
+	var longest []string
+	var phrase, category, clue string
+	for _, d := range game.Difficulties {
+		word := ""
+		for _, w := range game.BundledPack(d).Words() {
+			if len(w.Word) > len(word) {
+				word = w.Word
+			}
+			if strings.Contains(w.Word, " ") && len(w.Word) > len(phrase) {
+				phrase = w.Word
+			}
+			if len(w.Category) > len(category) {
+				category = w.Category
+			}
+			if len(w.Clue) > len(clue) {
+				clue = w.Clue
+			}
+		}
+		longest = append(longest, word)
+	}
+	if phrase != "" {
+		longest = append(longest, phrase)
+	}
+	out := make([]words.Word, len(longest))
+	for i, word := range longest {
+		out[i] = words.Word{Word: word, Category: category, Clue: clue}
+	}
+	return out
+}
+
 // sideways checks one word on one sideways page.
-func sideways(t *testing.T, w, h float32, word string) {
+func sideways(t *testing.T, w, h float32, word words.Word) {
 	t.Helper()
 	a, tt := touchTester(t, true)
-	a.loadWordList(fmt.Sprintf(`{"name": "Long", "words": [{"word": %q, "category": "Long words", "clue": "A long one."}]}`, word), nil)
+	pack, err := json.Marshal(words.Pack{Name: "Long", List: []words.Word{word}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.loadWordList(string(pack), nil)
 	a.showClue()
 	tt.Resize(w, h)
 	tt.Advance(2 * time.Second)
