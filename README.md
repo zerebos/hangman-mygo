@@ -3,9 +3,9 @@
 A Go port of [hangman-gpui](../hangman-gpui), drawn with the native UI of
 [mygo](https://github.com/egoist/mygo) instead of gpui-kit. hangman-gpui is
 itself a port of [`zerebos/Hangman`](https://github.com/zerebos/Hangman), a
-2015 Java/Swing game. The rules, word packs, scoring and alert messages are
-the same; the interface was rethought around what mygo does well, which is
-making every change move, and the sound was made anew.
+2015 Java/Swing game. The rules, scoring and alert messages are the same.
+The interface was rethought around what mygo does well, which is making every
+change move, and the word packs and the sound were made anew.
 
 It is written for mygo 1.0, whose view is made once: what the window shows
 follows the game through signals, so a guess updates only the parts it
@@ -172,9 +172,9 @@ A word list loaded from a file can be played again from its summary for as
 long as the game stays open. The list is not saved, so after a relaunch the
 summary offers the difficulties instead.
 
-The rules themselves (the guess budget per difficulty, hints, clues, word
-packs and scoring) are unchanged from hangman-gpui, whose README explains
-each of them in full.
+The rules themselves (the guess budget per difficulty, hints, clues and
+scoring) are unchanged from hangman-gpui, whose README explains each of them
+in full.
 
 ## Settings
 
@@ -243,6 +243,11 @@ HANGMAN_SHOTS=$PWD/shots go test ./internal/app -run 'TestShots|TestGallowsFrame
   game's death sound) are replaced by cues the game synthesizes, one for
   every guess as well as for the end of a word and a match, with a switch to
   turn them off.
+- **New word packs.** Each difficulty has 100 words instead of 30, so two
+  matches in a row share about one word instead of three. Easy to Hard step
+  from everyday words to rarer ones, and Insane mixes short words full of rare
+  letters, such as JAZZ and SYZYGY, with the most obscure vocabulary. No word
+  is longer than 16 letters, so the whole board fits on a phone held sideways.
 - **A played key is a tile, not a button.** Clicking it again does nothing,
   where the gpui version's pressed button still took the click.
 
