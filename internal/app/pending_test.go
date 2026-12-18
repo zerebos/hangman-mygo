@@ -350,3 +350,109 @@ func TestNothingIsReadOutBehindTheResetQuestion(t *testing.T) {
 		t.Errorf("heard %q", said)
 	}
 }
+
+// motion_test.go: the drawer.
+// The drawer springs open and shut rather than jumping. Checked part way,
+// because a drawer that jumped looks the same at rest, which is how a guard
+// that stopped its spring got past every other test.
+func TestTheDrawerSpringsOpenAndShut(t *testing.T) {
+	a, tt, _ := tester(t, settings.Settings{})
+	for _, open := range []bool{true, false} {
+		// By clicking, as a player does: a click can build the view twice in
+		// one frame, which is where the broken guard bit. Open from the menu,
+		// shut with the drawer's own close button.
+		if open {
+			if err := tt.Click("More"); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.Click("Lifetime stats"); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := tt.Click("Close"); err != nil {
+			t.Fatal(err)
+		}
+		if a.showStats != open {
+			t.Fatalf("the menu left the stats at %v", a.showStats)
+		}
+		tt.Advance(100 * time.Millisecond)
+		if a.drawerShown <= 0.05 || a.drawerShown >= 0.95 {
+			t.Errorf("open %v: drawer at %v part way", open, a.drawerShown)
+		}
+		tt.Advance(2 * time.Second)
+		if a.drawerMoving {
+			t.Errorf("open %v: drawer still moving at rest", open)
+		}
+	}
+}
+
+// With the desktop asking for less motion, nothing travels: the drawer is
+// open at once, and a wrong guess (shake, draw-on, sway, pip, flight) is
+// settled the moment it lands. Swaps that fade still fade in place, as mygo
+// keeps fades under less motion, so they are not checked here.
+func TestLessMotionMeansNothingTravels(t *testing.T) {
+	a, tt, _ := tester(t, settings.Settings{})
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	if err := tt.Click("More"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Lifetime stats"); err != nil {
+		t.Fatal(err)
+	}
+	if a.drawerShown != 1 {
+		t.Errorf("drawer at %v with less motion", a.drawerShown)
+	}
+	tt.Key(0, wrongKey(a.game))
+	if tt.FramePending() {
+		t.Error("a wrong guess still animates with less motion")
+	}
+}
+
+// motion_test.go: the theme fade.
+// Switching between light and dark fades the window through the colors in
+// between, and arrives exactly on the other theme. With less motion asked
+// for it switches at once.
+func TestTheThemeFadesBetweenLightAndDark(t *testing.T) {
+	// A point of bare background, left of the stage.
+	background := func(tt *ui.Tester) int {
+		return int(tt.Image().RGBAAt(4, 400).R)
+	}
+	a, tt, _ := tester(t, settings.Settings{})
+	dark := background(tt)
+	a.toggleTheme()
+	tt.Frame()
+	tt.Advance(themeFade / 2)
+	mid := background(tt)
+	tt.Advance(time.Second)
+	light := background(tt)
+	if !(dark < mid && mid < light) {
+		t.Errorf("background went %d, %d, %d: not a fade from dark to light", dark, mid, light)
+	}
+	if light != 255 {
+		t.Errorf("the light theme's background is %d, not white", light)
+	}
+
+	// The keys fade with the background rather than holding their color
+	// until it is over: a button eases its own colors, which kept
+	// restarting while the theme changed under it.
+	a, tt, _ = tester(t, settings.Settings{})
+	key, ok := tt.Find("Q")
+	if !ok {
+		t.Fatal("no Q key")
+	}
+	face := func() int { return int(tt.Image().RGBAAt(int(key.X+6), int(key.Y+6)).R) }
+	before := face()
+	a.toggleTheme()
+	tt.Frame()
+	tt.Advance(themeFade * 3 / 4)
+	if got := face(); got < before+60 {
+		t.Errorf("three quarters through the fade a key is at %d, from %d: it is not fading", got, before)
+	}
+
+	a, tt, _ = tester(t, settings.Settings{})
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.toggleTheme()
+	tt.Frame()
+	if got := background(tt); got != 255 {
+		t.Errorf("with less motion the background is %d at once, not white", got)
+	}
+}

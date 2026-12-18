@@ -26,14 +26,15 @@ var (
 // stage is the scene the game is played on, centered in the window: the
 // gallows, the word under it, and the keyboard, which the result card takes
 // the place of once the word is over. The stage and the match's summary
-// take turns filling the scene.
+// take turns filling the scene: the one going shrinks back and fades as the
+// other comes forward.
 func (a *App) stage() {
 	summary := a.view.Select(func(v *shown) bool { return v.SummaryShown })
 	ui.Box().Style(s.Grow(1), s.Overflow(s.Clip)).Children(func() {
 		ui.Show(summary, func() {
-			ui.Column().Style(covered).Children(a.summary)
+			ui.Column().Style(covered, sceneSwap).Children(a.summary)
 		}, func() {
-			ui.Column().Style(covered).Children(a.board)
+			ui.Column().Style(covered, sceneSwap).Children(a.board)
 		})
 	})
 }
@@ -82,14 +83,18 @@ func (a *App) scaffold() {
 }
 
 // puzzle is the word and what plays it: the feedback line, and the keyboard
-// or the result card, which take turns in one slot.
+// or the result card, which take turns in one slot. The one going folds away
+// under the one coming, and the slot springs to the new one's height, which
+// carries the rows above with it.
 func (a *App) puzzle() {
 	a.word()
 	a.feedback()
 	over := a.view.Select(func(v *shown) bool { return v.WordOver })
-	ui.Column().Style(s.Align(s.Center)).Children(func() {
-		ui.Show(over, a.result, func() {
-			ui.Column().Style(s.Align(s.Center), s.Gap(keyGap)).Children(func() {
+	ui.Column().Style(s.Align(s.Center), a.glide()).Children(func() {
+		ui.Show(over, func() {
+			ui.Column().Style(cardSwap).Children(a.result)
+		}, func() {
+			ui.Column().Style(s.Align(s.Center), s.Gap(keyGap), keysSwap).Children(func() {
 				a.keyboard()
 				a.actions()
 			})
@@ -105,18 +110,13 @@ func (a *App) pips() {
 	wrong := a.view.Select(func(v *shown) int { return v.Wrong })
 	left := a.view.Select(func(v *shown) int { return v.Left })
 	over := a.view.Select(func(v *shown) bool { return v.WordOver })
-	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Justify(s.Center), s.Align(s.Center), s.Gap(14)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Justify(s.Center), s.Align(s.Center), s.Gap(14), a.glide()).Children(func() {
 		ui.Row().Style(s.Gap(6)).Children(func() {
 			// The budget changes only with the word list, so its pips are
 			// made anew then.
 			ui.DynamicOn(budget.Get, func(n int) {
 				for step := range n {
-					ui.Box().Style(s.Width(pipSize), s.Height(pipSize), s.Radius(pipSize/2), s.Background(func() s.Color {
-						if step < wrong.Get() {
-							return s.Palette.Danger
-						}
-						return s.Palette.TextMuted.Alpha(0.25)
-					}))
+					a.pip(step, wrong)
 				}
 			})
 		})
@@ -136,7 +136,35 @@ func (a *App) pips() {
 	})
 }
 
-// missed is the letters guessed wrong, as small tiles under the gallows.
+// pip is the step-th dot of the budget, red once wrong passes it. The pip
+// the last wrong guess filled pops as it turns red, so the eye catches which
+// one it was, and pulses: a halo behind it grows past it and fades out, so it
+// ends invisible, and being absolute it moves nothing else.
+func (a *App) pip(step int, wrong *ui.Memo[int]) {
+	pulse := ui.NewAnimated(1, ui.Animation{})
+	pop := ui.NewAnimated(1, ui.Animation{})
+	onRise(wrong.Get, func(n int) {
+		if n == step+1 {
+			replay(pulse, ramp(pipPulse, ui.EaseOut))
+			pop.Play(pipPop)
+		}
+	})
+	round := s.Radius(pipSize / 2)
+	ui.Box().Style(s.Width(pipSize), s.Height(pipSize)).Children(func() {
+		ui.Box().Style(covered, round, s.Background(s.Palette.Danger),
+			ui.LivePose(func() s.Transform { return s.Transform{Scale: 1 + 2*pipHalo/pipSize*pulse.Get()} }),
+			ui.LiveOpacity(func() float32 { return pipHaloFade * (1 - pulse.Get()) }))
+		ui.Box().Style(filled, round, ui.LivePose(ui.AnimatedPose{Scale: pop}), s.Background(func() s.Color {
+			if step < wrong.Get() {
+				return s.Palette.Danger
+			}
+			return s.Palette.TextMuted.Alpha(0.25)
+		}))
+	})
+}
+
+// missed is the letters guessed wrong, as small tiles under the gallows. A
+// wrong guess flies here from its key, and the tiles already here make room.
 // The row keeps its height while empty, so the first miss moves nothing. It
 // wraps onto a second row in the narrow gallows column of a short page.
 func (a *App) missed() {
@@ -151,9 +179,19 @@ func (a *App) missed() {
 	}, slices.Equal)
 	tile := s.Of(s.Width(26), s.Height(26), s.Align(s.Center), s.Justify(s.Center), s.Radius(6),
 		s.Background(s.Palette.Danger.Alpha(0.15)), s.BorderWidth(1), s.BorderColor(s.Palette.Danger.Alpha(0.5)))
-	ui.Row().Style(s.Width(s.Fill), s.MinHeight(26), s.Gap(6), s.Wrap(true), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(26), s.Gap(6), s.Wrap(true), s.Justify(s.Center), s.Align(s.Center), a.glide()).Children(func() {
 		ui.For(letters, func(r rune) rune { return r }, func(r rune) {
-			ui.Box().Style(tile).Label(playedLabel(r, keyWrong)).Children(func() {
+			// The tile of the last miss flies in from its key, and glides
+			// with the others from the next guess on.
+			deal := a.view.Peek().Deal
+			last := a.view.Select(func(v *shown) bool { return v.LastGuess == r })
+			motion := s.Dynamic(func() s.Attr {
+				if last.Get() {
+					return flight(deal, r, 0)
+				}
+				return a.glide()
+			})
+			ui.Box().Style(tile, motion).Label(playedLabel(r, keyWrong)).Children(func() {
 				ui.Text(string(r)).Style(s.FontSize(13), bold, s.TextColor(s.Palette.Danger))
 			})
 		})
@@ -162,12 +200,13 @@ func (a *App) missed() {
 
 // word is the puzzle: the category above it, the letters, and the clue
 // under it once asked for. Each word dealt is made anew, so its cells are
-// the word's own.
+// the word's own, and the new word slides in as the old one slides out
+// rather than swapping on the spot.
 func (a *App) word() {
 	deal := a.view.Select(func(v *shown) int { return v.Deal })
-	ui.Box().Children(func() {
+	ui.Box().Style(a.glide()).Children(func() {
 		ui.DynamicOn(deal.Get, func(int) {
-			ui.Column().Style(s.Align(s.Center), s.Gap(8), s.Padding(6, 0)).Children(a.wordBody)
+			ui.Column().Style(s.Align(s.Center), s.Gap(8), s.Padding(6, 0), wordSwap).Children(a.wordBody)
 		})
 	})
 }
@@ -189,13 +228,22 @@ func (a *App) wordBody() {
 		}
 		return wordScale(a.sizes.room.Get(), dealt.Cells, least)
 	})
-	ui.Row().Style(s.Wrap(true), s.Justify(s.Center), s.Gap(func() float32 { return wordGap * scale.Get() })).
+	// A wrong guess shakes the word.
+	shake := ui.NewAnimated(0, ui.Animation{})
+	onRise(a.view.Select(func(v *shown) int { return v.Wrong }).Get, func(int) { shake.Play(shakeFrames) })
+	ui.Row().Style(s.Wrap(true), s.Justify(s.Center), s.Gap(func() float32 { return wordGap * scale.Get() }),
+		ui.LivePose(ui.AnimatedPose{X: shake})).
 		Label(wordLabel(dealt.Word)).Children(func() {
+		// Each cell of a letter flies from its own start on the letter's key,
+		// the n-th one from the key's n-th stand-in (see key).
+		seen := map[rune]int{}
 		for i, cell := range dealt.Cells {
-			a.wordCell(i, cell, scale)
+			a.wordCell(i, cell, seen[cell.Value], scale)
+			seen[cell.Value]++
 		}
 	})
-	// The clue opens a line for itself.
+	// The clue opens a line for itself, so the rows under it move down to
+	// make room instead of jumping.
 	clue := a.view.Select(func(v *shown) string {
 		if v.ClueShown {
 			return v.Clue
@@ -203,19 +251,24 @@ func (a *App) wordBody() {
 		return ""
 	})
 	ui.Show(func() bool { return clue.Get() != "" }, func() {
-		ui.Text(clue).Style(s.FontSize(14), s.Italic(true), s.TextAlign(s.Center), muted, s.MaxWidth(560))
+		ui.Text(clue).Style(s.FontSize(14), s.Italic(true), s.TextAlign(s.Center), muted, s.MaxWidth(560), clueReveal)
 	})
 }
 
 // wordCell is the index-th character of the word: the glyph, and the rule
 // it sits on. On a loss the letters the player never guessed are marked,
-// because they are the answer rather than their work. scale is how much the
-// word shrinks to fit on one line (see wordScale).
-func (a *App) wordCell(index int, cell game.Cell, scale *ui.Memo[float32]) {
+// because they are the answer rather than their work.
+//
+// index is the cell's place in the word, which is its place in the win
+// reveal, and n its place among the cells of its letter, which is the flight
+// it takes from the letter's key. scale is how much the word shrinks to fit
+// on one line (see wordScale).
+func (a *App) wordCell(index int, cell game.Cell, n int, scale *ui.Memo[float32]) {
 	revealed := a.view.Select(func(v *shown) bool { return index < len(v.Cells) && v.Cells[index].Revealed })
 	missed := a.view.Select(func(v *shown) bool {
 		return v.Result == game.Lost && cell.Guessable && v.Keys[cell.Value-'A'] != keyCorrect
 	})
+	won := a.view.Select(func(v *shown) bool { return v.Result == game.Won })
 	width := func() float32 {
 		w := cellW * scale.Get()
 		if !cell.Guessable {
@@ -228,9 +281,17 @@ func (a *App) wordCell(index int, cell game.Cell, scale *ui.Memo[float32]) {
 		s.FontSize(func() float32 { return 40 * scale.Get() }))
 	ui.Column().Style(s.Width(width), s.Align(s.Center), s.Gap(6)).Children(func() {
 		// A revealed glyph is a new element rather than the hidden one with
-		// new text, because a shared element flies only as it appears.
+		// new text, because a shared element flies only as it appears. A
+		// glyph the last guess revealed flies in from its key; the answer
+		// shown on a loss was guessed by no one, and only appears. Once the
+		// word is won, every glyph already there resolves left to right as
+		// the flourish for finishing it.
 		ui.Show(revealed, func() {
-			ui.Text(string(cell.Value)).Style(face, s.TextColor(func() s.Color {
+			var fly s.Attr
+			if v := a.view.Peek(); v.LastGuess == cell.Value {
+				fly = flight(v.Deal, cell.Value, n)
+			}
+			ui.Text(string(cell.Value)).Style(face, fly, winReveal.on(won.Get, index), s.TextColor(func() s.Color {
 				if missed.Get() {
 					return s.Palette.Danger
 				}
@@ -266,7 +327,7 @@ func (a *App) feedback() {
 	said := a.view.Select(func(v *shown) line {
 		switch {
 		case v.WordOver:
-			return line{}
+			return line{idle: true}
 		case v.Notice != (notice{}):
 			return line{text: v.Notice.text, good: v.Notice.good}
 		case !v.KeysTaught:
@@ -274,7 +335,7 @@ func (a *App) feedback() {
 		}
 		return line{text: idleHint, idle: true}
 	})
-	ui.Row().Style(s.Width(s.Fill), s.Height(24), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Height(24), s.Justify(s.Center), s.Align(s.Center), a.glide()).Children(func() {
 		// One text whose content crossfades as the notice changes.
 		ui.Text(func() string { return said.Get().text }).Style(s.FontSize(13), s.SingleLine(true),
 			s.Italic(func() bool { return !said.Get().idle }),
@@ -314,28 +375,50 @@ func (a *App) keyboard() {
 // key is one letter key. A key already played is a plain tile in the color
 // its guess earned rather than a button, so clicking it again does nothing,
 // and it says what it is to assistive technology itself: the letter, and
-// what its guess found.
+// what its guess found. A key left unplayed when the word ends stays a key.
 func (a *App) key(letter rune) {
 	label := string(letter)
 	state := a.view.Select(func(v *shown) keyState { return v.Keys[letter-'A'] })
 	size := func() float32 { return a.sizes.keys.Get().size }
 	square := s.Of(s.Width(size), s.Height(size))
-	ui.Show(func() bool { return state.Get() == keyAvailable }, func() {
-		ui.Box().Style(square).Children(func() {
-			ui.Button(label).Style(square, s.Padding(0), keyFace).Tooltip("Guess " + label).
-				OnClick(func() { a.guess(letter) })
-		})
-	}, func() {
+	played := func() bool { st := state.Get(); return st == keyCorrect || st == keyWrong }
+	ui.Show(played, func() {
 		fill := func() s.Color {
 			if state.Get() == keyWrong {
 				return s.Palette.Danger
 			}
 			return s.Palette.Success
 		}
-		ui.Box().Style(square, s.Align(s.Center), s.Justify(s.Center), s.Radius(keyRadius),
-			s.Background(func() s.Color { return fill().Alpha(0.85) }), s.BorderWidth(1), s.BorderColor(fill)).
+		// The tile comes in with an unplayed key's colors (keySettleMotion).
+		// A keyboard made with the tile already played shows it settled.
+		ui.Box().Style(square, s.Align(s.Center), s.Justify(s.Center), s.Radius(keyRadius), s.BorderWidth(1),
+			s.Background(func() s.Color { return fill().Alpha(0.85) }), s.BorderColor(fill), s.TextColor(s.Hex("#ffffff")),
+			keySettleMotion).
 			Label(func() string { return playedLabel(letter, state.Get()) }).Children(func() {
-			ui.Text(label).Style(keyFace, s.TextColor(s.Hex("#ffffff")))
+			ui.Text(label).Style(keyFace)
+		})
+	}, func() {
+		// The key is where its letter flies from once it is guessed: into
+		// the word if it is there, and onto the missed row if it is not.
+		//
+		// A shared element pairs one element going with one coming, so a key
+		// can start only one flight. A letter that fills several cells needs
+		// one start for each, so the key carries a stand-in for each cell
+		// after the first: a copy of its face under it, unseen until the
+		// guess takes all of them away at once and each flies to its own
+		// cell. The keyboard is made anew for each word, so the stand-ins
+		// are the word's.
+		v := a.view.Peek()
+		ui.Box().Style(square).Children(func() {
+			for n := 1; n < occurrences(v.Word, letter); n++ {
+				ui.Box().Style(covered, s.Align(s.Center), s.Justify(s.Center), s.Radius(keyRadius),
+					s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+					flight(v.Deal, letter, n)).
+					IgnoreInput(true).AccessHidden(true).
+					Children(func() { ui.Text(label).Style(keyFace) })
+			}
+			ui.Button(label).Style(square, s.Padding(0), keyFace, flight(v.Deal, letter, 0)).Tooltip("Guess " + label).
+				OnClick(func() { a.guess(letter) })
 		})
 	})
 }

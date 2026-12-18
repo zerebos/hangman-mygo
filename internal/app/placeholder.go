@@ -19,10 +19,3 @@ func (a *App) summary() {
 		ui.Text("The match is over.").Style(s.FontSize(20), bold)
 	})
 }
-
-// drawGallows is the gallows' place on the stage, which grows to the room
-// the stage leaves it.
-func (a *App) drawGallows() {
-	ui.Box().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(160)).
-		Label(a.view.Select(func(v *shown) string { return gallowsLabel(v.Wrong, v.Budget) }))
-}
