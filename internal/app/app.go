@@ -45,7 +45,7 @@ type Window interface {
 // SetWindow gives the view the window to draw controls for, once it exists.
 // Without one (on macOS, where the system's traffic lights stay, and in
 // tests) the header draws none.
-func (a *App) SetWindow(w Window) { a.window = w }
+func (a *App) SetWindow(w Window) { a.window.Set(w) }
 
 // Options is what the window needs from outside: where the settings go,
 // how to play sounds, and how to ask the user for a file.
@@ -98,7 +98,14 @@ type App struct {
 	// own, because reading a clue changes nothing that is scored.
 	clueShown bool
 	// window is the window the header draws its controls for, or nil.
-	window Window
+	window *ui.Signal[Window]
+	// showStats is whether the lifetime stats drawer is open, or opening.
+	showStats *ui.Signal[bool]
+	// drawerOpen is how far open the stats drawer is, from 0 to 1, which
+	// springs after showStats. The view makes it.
+	drawerOpen *ui.Animated
+	// confirmReset is whether the Reset stats question is up.
+	confirmReset *ui.Signal[bool]
 	// deal counts the words dealt, so the word on the board has a fresh
 	// identity each time and the old one slides away as the new one comes.
 	deal int
@@ -128,7 +135,8 @@ func New(s settings.Settings, opts Options) *App {
 	// The mirror now says what is actually on the board, so a saved match
 	// that was refused is not written back out by the next theme toggle.
 	s.InFlight = saveMatch(g, session)
-	a := &App{opts: opts, settings: s, game: g, session: session, gaveUpFrom: -1}
+	a := &App{opts: opts, settings: s, game: g, session: session, gaveUpFrom: -1,
+		window: ui.NewSignal[Window](nil), showStats: ui.NewSignal(false), confirmReset: ui.NewSignal(false)}
 	a.view = ui.NewStore(snapshot(a))
 	return a
 }

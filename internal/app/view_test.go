@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -279,5 +280,181 @@ func TestPlayedKeysSayWhatTheirGuessFound(t *testing.T) {
 	}
 	if !a.game.IsWordOver() {
 		t.Error("Give up did not give up")
+	}
+}
+
+func TestTheResetQuestionKeepsTheBoardOutOfItsWay(t *testing.T) {
+	a, tt, _ := tester(t, settings.Settings{Stats: stats.Stats{Points: 500, WordsWon: 3, BestStreak: 3}})
+	a.showStats.Set(true)
+	tt.Frame()
+	// The drawer springs open.
+	tt.Advance(time.Second)
+	if err := tt.Click("Reset stats"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText(resetTitle) {
+		t.Fatalf("no question on screen: %q", tt.Texts())
+	}
+	// A letter typed at the question is not guessed on the board behind it.
+	tt.Key(0, ui.KeyE)
+	tt.Key(ui.Cmd, ui.KeyH)
+	if a.game.Guessed() != 0 {
+		t.Errorf("the board took %q through the dialog", a.game.Guessed())
+	}
+	// Reset throws the tally away for good, so Enter keeps it.
+	tt.Key(0, ui.KeyEnter)
+	if a.session.Stats().Points != 500 || tt.HasText(resetTitle) {
+		t.Fatal("Enter at the question did not keep the stats")
+	}
+	if err := tt.Click("Reset stats"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click(resetCancel); err != nil {
+		t.Fatal(err)
+	}
+	if a.session.Stats().Points != 500 {
+		t.Fatal("Keep them threw the stats away")
+	}
+	if err := tt.Click("Reset stats"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click(resetOK); err != nil {
+		t.Fatal(err)
+	}
+	if !a.session.Stats().IsEmpty() {
+		t.Errorf("stats %+v after Reset", *a.session.Stats())
+	}
+	tt.Advance(2 * time.Second)
+	if shows(tt, "500") {
+		t.Errorf("the drawer still shows the old points: %q", tt.Texts())
+	}
+}
+
+func TestPickingADifficultyStartsAMatchOnIt(t *testing.T) {
+	a, tt, path := tester(t, settings.Settings{})
+	chooseDifficulty(t, a, tt, "Insane")
+	if a.game.Difficulty() != game.Insane || a.game.GuessBudget() != 6 {
+		t.Fatalf("difficulty %v, budget %d", a.game.Difficulty(), a.game.GuessBudget())
+	}
+	saved := settings.Load(path)
+	if game.Difficulty(saved.Difficulty) != game.Insane || saved.InFlight == nil {
+		t.Errorf("saved %+v", saved)
+	}
+	// The difficulty already in play does nothing mid-match.
+	word := a.game.Word()
+	tt.Key(0, ui.KeyQ)
+	chooseDifficulty(t, a, tt, "Insane")
+	if a.game.Word() != word || !a.game.Guessed().Has('Q') {
+		t.Error("choosing the difficulty in play threw the word away")
+	}
+}
+
+func TestSwitchingMidWordChargesTheWordAndSaysSo(t *testing.T) {
+	a, tt, _ := tester(t, settings.Settings{})
+	word := a.game.Word()
+	tt.Key(0, wrongKey(a.game))
+	chooseDifficulty(t, a, tt, "Hard")
+	if a.session.Stats().WordsLost != 1 || a.session.Stats().ForDifficulty(game.Easy).WordsLost != 1 {
+		t.Error("the abandoned word was not charged to Easy")
+	}
+	if !tt.HasText("Leaving " + word + " counts as a loss in my book.") {
+		t.Errorf("texts %q", tt.Texts())
+	}
+}
+
+// chooseDifficulty opens the difficulty dropdown and chooses label from it.
+//
+// The dropdown's own button shows the difficulty in play, so its item cannot
+// be found by its text. The items are rows of one height in menu order, so
+// the target's row is worked out from two items that are not the one in play.
+func chooseDifficulty(t *testing.T, a *App, tt *ui.Tester, label string) {
+	t.Helper()
+	if err := tt.Click(subtitle(a.game)); err != nil {
+		t.Fatal(err)
+	}
+	var rows []int
+	for i, d := range game.Difficulties {
+		if d != a.game.Difficulty() {
+			rows = append(rows, i)
+		}
+	}
+	first, ok1 := tt.Find(game.Difficulties[rows[0]].Label())
+	second, ok2 := tt.Find(game.Difficulties[rows[1]].Label())
+	if !ok1 || !ok2 {
+		t.Fatalf("the menu did not open: %q", tt.Texts())
+	}
+	step := (second.Y - first.Y) / float32(rows[1]-rows[0])
+	target := 0
+	for i, d := range game.Difficulties {
+		if d.Label() == label {
+			target = i
+		}
+	}
+	tt.ClickAt(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2 + step*float32(target-rows[0])})
+	if tt.HasText(game.Difficulties[rows[0]].Label()) && game.Difficulties[rows[0]].Label() != subtitle(a.game) {
+		t.Fatalf("the menu is still open after choosing %q", label)
+	}
+}
+
+func TestLoadingAWordListToastsWhatItLoaded(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "list.txt")
+	if err := os.WriteFile(path, []byte("Alpha\nOmega\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := New(settings.Settings{}, Options{PickFile: func(done func(string, error)) { done(ReadFile(path)) }})
+	tt := watched(t, a)
+	tt.Key(ui.Cmd, ui.KeyO)
+	tt.Frame()
+	if a.game.Difficulty() != game.NoDifficulty || !tt.HasText("Loaded 2 words. New match!") {
+		t.Errorf("texts %q", tt.Texts())
+	}
+	if !tt.HasText(customListSubtitle) {
+		t.Error("the title bar does not say a list of your own is in play")
+	}
+}
+
+// fakeWindow records what the header's window controls asked of it.
+type fakeWindow struct {
+	maximized         bool
+	minimized, closed int
+}
+
+func (w *fakeWindow) Minimize()         { w.minimized++ }
+func (w *fakeWindow) Maximize()         { w.maximized = true }
+func (w *fakeWindow) Unmaximize()       { w.maximized = false }
+func (w *fakeWindow) IsMaximized() bool { return w.maximized }
+func (w *fakeWindow) Close()            { w.closed++ }
+
+func TestTheHeadersWindowControlsWorkTheWindow(t *testing.T) {
+	a, tt, _ := tester(t, settings.Settings{})
+	if tt.HasText("Minimize") {
+		t.Fatal("controls drawn with no window to control")
+	}
+	w := &fakeWindow{}
+	a.SetWindow(w)
+	tt.Frame()
+	for _, label := range []string{"Minimize", "Maximize", "Restore", "Close"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("%s: %v", label, err)
+		}
+	}
+	if w.minimized != 1 || w.maximized || w.closed != 1 {
+		t.Errorf("window %+v", *w)
+	}
+}
+
+// The window is asked whether it is maximized again as its size changes, so
+// a window maximized some other way, as by a double click on the title bar,
+// offers Restore.
+func TestTheMaximizeControlFollowsTheWindow(t *testing.T) {
+	a, tt, _ := tester(t, settings.Settings{})
+	w := &fakeWindow{}
+	a.SetWindow(w)
+	tt.Frame()
+	w.maximized = true
+	tt.Resize(1200, 900)
+	tt.Frame()
+	if _, ok := tt.AccessNamed("Restore"); !ok {
+		t.Error("a window maximized outside the controls offers no Restore")
 	}
 }

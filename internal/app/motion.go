@@ -168,8 +168,17 @@ var (
 	)
 )
 
-// glide is the stage's glide (see glideMotion).
-func (a *App) glide() s.Attr { return glideMotion }
+// glide is the stage's glide (see glideMotion), except while the stats
+// drawer moves. The stage then follows the drawer frame by frame, and a
+// glide would trail behind it.
+func (a *App) glide() s.Attr {
+	return s.Dynamic(func() s.Attr {
+		if a.drawerMoving() {
+			return s.Attr{}
+		}
+		return glideMotion
+	})
+}
 
 // letterMatch is the identity a letter shares between its key and where it
 // lands, so the one appearing flies from the one gone. The deal is part of

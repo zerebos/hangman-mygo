@@ -13,14 +13,31 @@ import (
 func (a *App) View() {
 	c := ui.Current()
 	a.ctx = c
-	a.sizes = newSizes(c)
+	a.drawerOpen = ui.AnimateTo(func() float32 {
+		if a.showStats.Get() {
+			return 1
+		}
+		return 0
+	}, ui.Smooth)
+	a.sizes = newSizes(c, a.drawerOpen)
 	a.keys()
 	ui.Column().Style(filled).Children(func() {
 		a.header()
-		ui.Row().Style(s.Grow(1), s.Align(s.Stretch)).Children(a.stage)
+		// The stats drawer pushes the stage aside rather than lying over it,
+		// so nothing on the board is ever hidden behind it. The keys size
+		// themselves from the same spring, so they shrink in step with it
+		// rather than jumping when it opens.
+		ui.Row().Style(s.Grow(1), s.Align(s.Stretch)).Children(func() {
+			a.stage()
+			a.drawer()
+		})
 		a.shortcutBar()
 	})
+	a.resetQuestion()
 }
+
+// drawerMoving is whether the stats drawer is on its way open or shut.
+func (a *App) drawerMoving() bool { return !a.drawerOpen.Settled() }
 
 // sizes is what the stage sizes itself from, worked out from the window's
 // size as it changes. The view makes it, and the parts of the stage read it
@@ -28,12 +45,21 @@ func (a *App) View() {
 type sizes struct {
 	// shape is the board's shape (see boardShapeFor).
 	shape *ui.Memo[boardShape]
-	// room is how wide the stage's content can be.
+	// room is how wide the stage's content can be, beside the stats drawer.
 	room *ui.Memo[float32]
 	// gallowsW is how wide the gallows column of a side-by-side board is.
 	gallowsW *ui.Memo[float32]
 	// keys is how many letter keys go on a row, and how big each one is.
 	keys *ui.Memo[keyGrid]
+	// drawerCovers is whether the stats drawer lies over the stage rather
+	// than beside it: on a narrow page, and on a short one, whose board has
+	// no room to give up.
+	drawerCovers *ui.Memo[bool]
+	// chipsBelow is whether the score chips have a row of their own under
+	// the header, and wordmarkShown whether the header shows the wordmark.
+	// A short page has no height to spare for a row of chips, so when it is
+	// side by side they stay in the bar, and the wordmark makes room.
+	chipsBelow, wordmarkShown *ui.Memo[bool]
 }
 
 // keyGrid is how many letter keys go on a row, and how big each one is (see
@@ -43,7 +69,9 @@ type keyGrid struct {
 	size   float32
 }
 
-func newSizes(c *ui.Context) *sizes {
+// newSizes works out the sizes from the window's size and from how far open
+// the stats drawer is.
+func newSizes(c *ui.Context, drawerOpen *ui.Animated) *sizes {
 	window := c.Size()
 	z := &sizes{}
 	z.shape = ui.NewMemo(func() boardShape {
@@ -54,11 +82,22 @@ func newSizes(c *ui.Context) *sizes {
 		gallows, _ := sideColumns(window.Get().Width)
 		return gallows
 	})
+	z.drawerCovers = ui.NewMemo(func() bool {
+		return window.Get().Width < drawerCoversW || z.shape.Get() != boardStacked
+	})
+	narrow := ui.NewMemo(func() bool { return window.Get().Width < chipsBelowW })
+	z.chipsBelow = ui.NewMemo(func() bool { return narrow.Get() && z.shape.Get() != boardSideBySide })
+	z.wordmarkShown = ui.NewMemo(func() bool { return !narrow.Get() || z.shape.Get() != boardSideBySide })
 	z.room = ui.NewMemo(func() float32 {
 		w := window.Get().Width
 		if z.shape.Get() == boardSideBySide {
+			// The drawer always covers a short page, so it takes no room
+			// here.
 			_, room := sideColumns(w)
 			return room
+		}
+		if !z.drawerCovers.Get() {
+			w -= drawerW * drawerOpen.Get()
 		}
 		return min(w, stageW) - 2*stagePad
 	})

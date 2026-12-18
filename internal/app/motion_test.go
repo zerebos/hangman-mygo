@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"image"
+	"reflect"
 	"testing"
 	"time"
 
@@ -300,5 +301,105 @@ func TestALetterTypedAsTheKeyboardReturnsLandsWithTheWord(t *testing.T) {
 	tt.Advance(3 * time.Second)
 	if d := difference(early, row()); d > 3 {
 		t.Errorf("the word was still filling in 700 ms after the guess (differs by %.1f)", d)
+	}
+}
+
+// The drawer springs open and shut rather than jumping. Checked part way,
+// because a drawer that jumped looks the same at rest.
+func TestTheDrawerSpringsOpenAndShut(t *testing.T) {
+	a, tt, _ := tester(t, settings.Settings{})
+	for _, open := range []bool{true, false} {
+		// By clicking, as a player does: open from the menu, shut with the
+		// drawer's own close button.
+		if open {
+			if err := tt.Click("More"); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.Click("Lifetime stats"); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := tt.Click("Close"); err != nil {
+			t.Fatal(err)
+		}
+		if a.showStats.Peek() != open {
+			t.Fatalf("the menu left the stats at %v", a.showStats.Peek())
+		}
+		tt.Advance(100 * time.Millisecond)
+		if at := a.drawerOpen.Peek(); at <= 0.05 || at >= 0.95 {
+			t.Errorf("open %v: drawer at %v part way", open, at)
+		}
+		tt.Advance(2 * time.Second)
+		if a.drawerMoving() {
+			t.Errorf("open %v: drawer still moving at rest", open)
+		}
+	}
+}
+
+// The stage holds its glide while the drawer moves, so the rows follow the
+// drawer frame by frame rather than trailing behind it, and nothing is still
+// on its way once the drawer comes to rest.
+func TestTheStageComesToRestWithTheDrawer(t *testing.T) {
+	a, tt, _ := tester(t, settings.Settings{})
+	tt.Frame()
+	a.showStats.Set(true)
+	tt.Frame()
+	for i := 0; a.drawerMoving(); i++ {
+		if i > 300 {
+			t.Fatal("the drawer never came to rest")
+		}
+		tt.Advance(time.Second / 60)
+	}
+	// The drawer's own numbers are still counting up, so only the stage
+	// beside it is compared.
+	stage := func() (in []ui.AccessInfo) {
+		for _, n := range tt.AccessAll() {
+			if n.Bounds.X+n.Bounds.W <= 1000-drawerW {
+				in = append(in, n)
+			}
+		}
+		return in
+	}
+	rested := stage()
+	tt.Advance(time.Second)
+	later := stage()
+	if len(later) != len(rested) {
+		t.Fatalf("the stage had %d elements at rest and %d later", len(rested), len(later))
+	}
+	// The spring rests a hair before it lands, which the glide then carries,
+	// so a fraction of a pixel is allowed.
+	for i, n := range rested {
+		r, l := n.Bounds, later[i].Bounds
+		if abs(r.X-l.X) > 0.5 || abs(r.Y-l.Y) > 0.5 {
+			t.Errorf("%q was at %+v when the drawer came to rest, and went on to %+v", n.Name, r, l)
+		}
+	}
+}
+
+// With the desktop asking for less motion, nothing travels: the drawer is
+// open at once, and a wrong guess (shake, draw-on, sway, pip, flight) is in
+// place the moment it lands. Colors and fades still change in place, as
+// mygo keeps them under less motion, so only the key's settle runs on.
+func TestLessMotionMeansNothingTravels(t *testing.T) {
+	a, tt, _ := tester(t, settings.Settings{})
+	tt.SetReduceMotion(true)
+	if err := tt.Click("More"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Lifetime stats"); err != nil {
+		t.Fatal(err)
+	}
+	if at := a.drawerOpen.Peek(); at != 1 {
+		t.Errorf("drawer at %v with less motion", at)
+	}
+	tt.Advance(time.Second)
+	tt.Key(0, wrongKey(a.game))
+	tt.Frame()
+	landed := tt.AccessAll()
+	tt.Advance(keySettle + 20*time.Millisecond)
+	if tt.FrameRequested() {
+		t.Error("a wrong guess still animates with less motion")
+	}
+	if rest := tt.AccessAll(); !reflect.DeepEqual(landed, rest) {
+		t.Error("something moved after a wrong guess landed with less motion")
 	}
 }

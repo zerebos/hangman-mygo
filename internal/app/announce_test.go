@@ -159,3 +159,15 @@ func TestTheReadWordKeyReadsTheWordOut(t *testing.T) {
 		t.Errorf("heard %q, want %q", got, want)
 	}
 }
+
+// A letter typed at the Reset question guesses nothing, so it says nothing.
+func TestNothingIsReadOutBehindTheResetQuestion(t *testing.T) {
+	a, tt := bananas(t)
+	a.confirmReset.Set(true)
+	tt.Frame()
+	tt.Announcements()
+	tt.Key(0, ui.KeyA)
+	if said := tt.Announcements(); slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, "in the word") }) {
+		t.Errorf("heard %q", said)
+	}
+}
