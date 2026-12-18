@@ -118,6 +118,10 @@ type App struct {
 	best      *ui.Signal[bestMoment]
 	bestPops  *ui.Signal[int]
 	bestTimer func()
+	// light is how light the window is, from 0 dark to 1 light, which the
+	// theme fade moves, and fade is where that fade is. The view makes light.
+	light *ui.Signal[float32]
+	fade  themeFader
 	// deal counts the words dealt, so the word on the board has a fresh
 	// identity each time and the old one slides away as the new one comes.
 	deal int
@@ -491,6 +495,7 @@ func (a *App) toggleTheme() {
 		a.settings.Theme = settings.Dark
 	}
 	a.save()
+	a.fadeTheme()
 	a.publish()
 }
 

@@ -60,7 +60,7 @@ func (a *App) drawer() {
 func (a *App) drawerPanel(width func() float32) {
 	tally := a.view.Select(func(v *shown) stats.Stats { return v.Stats })
 	ui.Column().Style(s.Width(width), s.Height(s.Fill), s.Gap(16), s.Padding(18, 20),
-		s.Background(drawerBackground), s.BorderWidth(0, 0, 0, 1), s.BorderColor(s.Palette.Border)).Children(func() {
+		s.Background(a.themed(drawerBackground)), s.BorderWidth(0, 0, 0, 1), s.BorderColor(s.Palette.Border)).Children(func() {
 		ui.Row().Style(s.Align(s.Center)).Children(func() {
 			ui.Text("Lifetime stats").Style(s.FontSize(16), bold)
 			ui.Spacer()
@@ -86,7 +86,7 @@ func (a *App) drawerPanel(width func() float32) {
 			for i := 0; i < len(tiles); i += 2 {
 				ui.Row().Style(s.Gap(12)).Children(func() {
 					for j := i; j < min(i+2, len(tiles)); j++ {
-						stat(tally, j, tiles[j])
+						a.stat(tally, j, tiles[j])
 					}
 				})
 			}
@@ -168,11 +168,11 @@ const (
 // drawer opens, a beat after the tile before it, as the summary's do. Once
 // counted, a number that changes rolls to its new value, as the header's
 // chips do.
-func stat(tally *ui.Memo[stats.Stats], index int, tile statTile) {
+func (a *App) stat(tally *ui.Memo[stats.Stats], index int, tile statTile) {
 	t := ui.Keyframes([]ui.Keyframe{{Value: 0}, {At: statCount, Value: 1, Ease: ui.EaseOut}},
 		ui.KeyframeOptions{Delay: statCountDelay + time.Duration(index)*statStagger})
 	counting := ui.NewMemo(func() bool { return t.Get() < 1 })
-	value := s.Of(s.FontSize(20), bold, s.TextColor(tile.color), s.SingleLine(true))
+	value := s.Of(s.FontSize(20), bold, s.TextColor(a.themed(tile.color)), s.SingleLine(true))
 	ui.Column().Style(s.Grow(1), s.Basis(0), s.Gap(2), s.Padding(10, 12), s.Radius(10),
 		s.Background(s.Palette.Surface)).Children(func() {
 		ui.Show(counting, func() {

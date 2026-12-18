@@ -13,13 +13,14 @@ import (
 func (a *App) View() {
 	c := ui.Current()
 	a.ctx = c
+	a.startTheme()
 	a.drawerOpen = ui.AnimateTo(func() float32 {
 		if a.showStats.Get() {
 			return 1
 		}
 		return 0
 	}, ui.Smooth)
-	a.sizes = newSizes(c, a.drawerOpen)
+	a.sizes = newSizes(a.drawerOpen)
 	a.keys()
 	ui.Column().Style(filled).Children(func() {
 		a.header()
@@ -71,8 +72,8 @@ type keyGrid struct {
 
 // newSizes works out the sizes from the window's size and from how far open
 // the stats drawer is.
-func newSizes(c *ui.Context, drawerOpen *ui.Animated) *sizes {
-	window := c.Size()
+func newSizes(drawerOpen *ui.Animated) *sizes {
+	window := ui.Current().Size()
 	z := &sizes{}
 	z.shape = ui.NewMemo(func() boardShape {
 		w := window.Get()

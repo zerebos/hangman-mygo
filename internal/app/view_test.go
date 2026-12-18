@@ -458,3 +458,111 @@ func TestTheMaximizeControlFollowsTheWindow(t *testing.T) {
 		t.Error("a window maximized outside the controls offers no Restore")
 	}
 }
+
+// The last word's result shows first; Enter opens the summary, whose numbers
+// count up to the match's, and Enter again plays the difficulty again.
+func TestAMatchEndsOnItsSummaryAndEnterPlaysItAgain(t *testing.T) {
+	a, tt, _ := tester(t, settings.Settings{})
+	for a.game.WordNumber() < a.game.TotalWords() {
+		tt.Key(ui.Cmd, giveUpKey)
+		tt.Key(0, ui.KeyEnter)
+	}
+	tt.Key(ui.Cmd, giveUpKey)
+	tt.Advance(time.Second)
+	if a.summaryShown || !tt.HasText("See the match") {
+		t.Fatalf("the last word skipped its result: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Advance(3 * time.Second)
+	if !a.summaryShown || !tt.HasText("You lost the match") || !tt.HasText("10") {
+		t.Fatalf("summary %q", tt.Texts())
+	}
+	if tt.FrameRequested() {
+		t.Error("the summary kept asking for frames once its numbers had counted up")
+	}
+	tt.Key(0, ui.KeyEnter)
+	if a.summaryShown || a.game.IsMatchOver() || a.game.WordNumber() != 1 || a.game.Difficulty() != game.Easy {
+		t.Errorf("after Play again: summary %v, word %d", a.summaryShown, a.game.WordNumber())
+	}
+}
+
+// A won match throws confetti, and the confetti settles too.
+func TestAWonMatchThrowsConfettiThatLands(t *testing.T) {
+	a, tt, _ := tester(t, settings.Settings{})
+	g, err := game.FromWordsWithSeed(1, "AB")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.game = g
+	a.publish()
+	tt.Key(0, ui.KeyA)
+	tt.Key(0, ui.KeyB)
+	tt.Key(0, ui.KeyEnter)
+	if !a.summaryShown {
+		t.Fatal("no summary")
+	}
+	// A burst starts in the lower left corner, and a moment in it is still
+	// left of the tiles, where the summary has nothing else that moves.
+	corner := ui.Rect{X: 0, Y: 380, W: 140, H: 400}
+	tt.Advance(150 * time.Millisecond)
+	flying := crop(tt.Image(), corner)
+	tt.Advance(4 * time.Second)
+	if tt.FrameRequested() {
+		t.Error("the confetti never landed")
+	}
+	if d := difference(flying, crop(tt.Image(), corner)); d < 1 {
+		t.Errorf("the corner looks the same with the confetti in the air as after (%.2f)", d)
+	}
+}
+
+// A list loaded this session can be played again from its summary.
+func TestAWordListOfYourOwnCanBePlayedAgain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "list.json")
+	if err := os.WriteFile(path, []byte(`{"name":"Pets","words":[{"word":"Cat"},{"word":"Dog"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := New(settings.Settings{}, Options{PickFile: func(done func(string, error)) { done(ReadFile(path)) }})
+	tt := watched(t, a)
+	tt.Key(ui.Cmd, ui.KeyO)
+	for !a.game.IsMatchOver() {
+		tt.Key(ui.Cmd, giveUpKey)
+		// On the last word, Enter opens the summary.
+		tt.Key(0, ui.KeyEnter)
+	}
+	tt.Advance(time.Second)
+	if !a.summaryShown || !tt.HasText("Play Pets again") {
+		t.Fatalf("summary %v, texts %q", a.summaryShown, tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	if a.game.IsMatchOver() || a.game.PackName() != "Pets" || a.game.WordNumber() != 1 || a.session.MatchPoints() != 0 {
+		t.Errorf("after Play again: over %v, pack %q, word %d", a.game.IsMatchOver(), a.game.PackName(), a.game.WordNumber())
+	}
+}
+
+// A window with no way to ask for a file, as in a browser, offers no Open
+// word list anywhere, and one that can offers it on the board and on the
+// summary alike.
+func TestOpenWordListShowsOnlyWhereFilesCanBeOpened(t *testing.T) {
+	pick := func(done func(string, error)) {}
+	for _, picker := range []func(func(string, error)){nil, pick} {
+		a := New(settings.Settings{}, Options{PickFile: picker})
+		tt := watched(t, a)
+		offered := picker != nil
+		if got := tt.HasText(shortcutOpenWordList.label()); got != offered {
+			t.Errorf("picker %v: the legend lists Open a word list: %v", offered, got)
+		}
+		for a.game.WordNumber() < a.game.TotalWords() {
+			tt.Key(ui.Cmd, giveUpKey)
+			tt.Key(0, ui.KeyEnter)
+		}
+		tt.Key(ui.Cmd, giveUpKey)
+		tt.Key(0, ui.KeyEnter)
+		tt.Advance(3 * time.Second)
+		if !a.summaryShown {
+			t.Fatalf("picker %v: no summary", offered)
+		}
+		if got := tt.HasText("Open word list…"); got != offered {
+			t.Errorf("picker %v: the summary offers Open word list: %v", offered, got)
+		}
+	}
+}

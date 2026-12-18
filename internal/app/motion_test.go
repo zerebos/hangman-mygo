@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/zerebos/hangman-mygo/internal/game"
@@ -401,5 +402,101 @@ func TestLessMotionMeansNothingTravels(t *testing.T) {
 	}
 	if rest := tt.AccessAll(); !reflect.DeepEqual(landed, rest) {
 		t.Error("something moved after a wrong guess landed with less motion")
+	}
+}
+
+// Switching between light and dark fades the window through the colors in
+// between, and arrives exactly on the other theme. With less motion asked
+// for it switches at once.
+func TestTheThemeFadesBetweenLightAndDark(t *testing.T) {
+	// A point of bare background, left of the stage.
+	background := func(tt *ui.Tester) int {
+		return int(tt.Image().RGBAAt(4, 400).R)
+	}
+	a, tt, _ := tester(t, settings.Settings{})
+	dark := background(tt)
+	a.toggleTheme()
+	tt.Frame()
+	tt.Advance(themeFade / 2)
+	mid := background(tt)
+	tt.Advance(time.Second)
+	light := background(tt)
+	if !(dark < mid && mid < light) {
+		t.Errorf("background went %d, %d, %d: not a fade from dark to light", dark, mid, light)
+	}
+	if light != 255 {
+		t.Errorf("the light theme's background is %d, not white", light)
+	}
+
+	// The keys fade with the background rather than holding their color
+	// until it is over: a button eases its own colors, which kept
+	// restarting while the theme changed under it.
+	a, tt, _ = tester(t, settings.Settings{})
+	key, ok := tt.Find("Q")
+	if !ok {
+		t.Fatal("no Q key")
+	}
+	face := func() int { return int(tt.Image().RGBAAt(int(key.X+6), int(key.Y+6)).R) }
+	before := face()
+	a.toggleTheme()
+	tt.Frame()
+	tt.Advance(themeFade * 3 / 4)
+	if got := face(); got < before+60 {
+		t.Errorf("three quarters through the fade a key is at %d, from %d: it is not fading", got, before)
+	}
+
+	a, tt, _ = tester(t, settings.Settings{})
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.toggleTheme()
+	tt.Frame()
+	if got := background(tt); got != 255 {
+		t.Errorf("with less motion the background is %d at once, not white", got)
+	}
+}
+
+// A window opens in the theme its settings name, with no fade into it.
+func TestTheWindowOpensInItsTheme(t *testing.T) {
+	for _, tc := range []struct {
+		theme settings.Theme
+		want  uint8
+	}{{settings.Light, 255}, {settings.Dark, 0x18}} {
+		_, tt, _ := tester(t, settings.Settings{Theme: tc.theme})
+		if got := tt.Image().RGBAAt(4, 400).R; got != tc.want {
+			t.Errorf("theme %v: the background opens at %d, not %d", tc.theme, got, tc.want)
+		}
+		if tt.FrameRequested() {
+			t.Errorf("theme %v: the window fades as it opens", tc.theme)
+		}
+	}
+}
+
+// The colors the theme has no token for fade with it: at either end they
+// are their own side, and between they are on their way.
+func TestTheColorsOfOurOwnFadeWithTheTheme(t *testing.T) {
+	lit, dark, _ := bestBlue.Pair()
+	if got := mixPair(bestBlue, 0); got != dark {
+		t.Errorf("dark: %v, want %v", got, dark)
+	}
+	if got := mixPair(bestBlue, 1); got != lit {
+		t.Errorf("light: %v, want %v", got, lit)
+	}
+	if mid := mixPair(bestBlue, 0.5); mid == lit || mid == dark {
+		t.Errorf("half way, the blue is %v, one of its ends", mid)
+	}
+	if got := mixPair(s.Palette.Text, 0.5); got != s.Palette.Text {
+		t.Error("a color of the theme's own was mixed")
+	}
+}
+
+// Motion that starts during the theme fade plays, rather than jumping to
+// its end: the drawer opened as the theme switches still springs open.
+func TestTheDrawerSpringsDuringAThemeFade(t *testing.T) {
+	a, tt, _ := tester(t, settings.Settings{})
+	a.toggleTheme()
+	a.showStats.Set(true)
+	tt.Frame()
+	tt.Advance(100 * time.Millisecond)
+	if at := a.drawerOpen.Peek(); at <= 0.05 || at >= 0.95 {
+		t.Errorf("the drawer is at %v part way through the fade", at)
 	}
 }

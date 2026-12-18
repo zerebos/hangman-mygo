@@ -65,7 +65,7 @@ func (a *App) chips() {
 }
 
 // chip is one number of the scoreboard, small enough to live in the header.
-func chip[V ui.StringValue](label string, value V, color s.Color) ui.Element {
+func chip[V ui.StringValue, C s.ColorValue](label string, value V, color C) ui.Element {
 	return ui.Row().Style(s.Align(s.Baseline), s.Gap(6), s.Padding(5, 12), s.Radius(999),
 		s.Background(s.Palette.Surface)).Children(func() {
 		ui.Text(label).Style(s.FontSize(11), muted, s.SingleLine(true))

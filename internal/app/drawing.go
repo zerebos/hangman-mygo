@@ -75,13 +75,18 @@ func (a *App) drawGallows() {
 	var box ui.Element
 	box = ui.Box().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(160), a.glide()).
 		Label(func() string { g := state.Get(); return gallowsLabel(g.wrong, g.budget) }).
-		Draw(func(pt *ui.Painter, r ui.Rect) { paintGallows(pt, r, state.Peek(), landed) })
+		Draw(func(pt *ui.Painter, r ui.Rect) {
+			paintGallows(pt, r, state.Peek(), landed, mixPair(ropeYellow, a.light.Peek()))
+		})
 	onRise(func() int { return state.Get().wrong }, func(int) { landed = c.Now() })
 	ui.Watch(state.Get, func(_, _ gallowsState) { box.Repaint() })
+	// The rope fades with the theme, which a drawing does not follow by itself.
+	ui.Watch(a.light.Get, func(_, _ float32) { box.Repaint() })
 }
 
-// paintGallows paints g into r, moving as it does landed ago.
-func paintGallows(pt *ui.Painter, r ui.Rect, g gallowsState, landed time.Time) {
+// paintGallows paints g into r, moving as it does landed ago, with the rope
+// in rope.
+func paintGallows(pt *ui.Painter, r ui.Rect, g gallowsState, landed time.Time, rope s.Color) {
 	fit := gallows.Fit(r.W, r.H)
 	if fit.Scale <= 0 {
 		return
@@ -92,7 +97,7 @@ func paintGallows(pt *ui.Painter, r ui.Rect, g gallowsState, landed time.Time) {
 	}
 	colors := map[gallows.Ink]s.Color{
 		gallows.Frame:  s.Palette.TextMuted,
-		gallows.Rope:   ropeYellow,
+		gallows.Rope:   rope,
 		gallows.Figure: figure,
 		gallows.Face:   figure,
 	}

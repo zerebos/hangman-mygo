@@ -55,6 +55,6 @@ func shownBest(m bestMoment, best uint32) uint32 {
 func (a *App) bestChip() {
 	best := a.view.Select(func(v *shown) uint32 { return v.Stats.BestStreak })
 	popping(a.bestPops.Get, func() {
-		chip("Best", func() string { return strconv.FormatUint(uint64(shownBest(a.best.Get(), best.Get())), 10) }, bestBlue)
+		chip("Best", func() string { return strconv.FormatUint(uint64(shownBest(a.best.Get(), best.Get())), 10) }, a.themed(bestBlue))
 	})
 }

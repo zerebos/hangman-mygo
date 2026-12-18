@@ -1,5 +1,3 @@
-//go:build ignore
-
 package app
 
 import (
@@ -47,13 +45,14 @@ func TestShots(t *testing.T) {
 		}
 		a := New(settings.Settings{Theme: theme}, Options{})
 		a.game = game.WithSeed(game.Easy, 7)
+		a.publish()
 		a.SetWindow(&fakeWindow{})
-		tt := ui.NewTester(a.View, 1000, 800)
+		tt := watched(t, a)
 		shot(tt, "start"+suffix)
 
 		// The smallest window, with the drawer open and the dropdown down.
-		a.showStats = true
-		tt.SetSize(880, 660)
+		a.showStats.Set(true)
+		tt.Resize(880, 660)
 		tt.Frame()
 		tt.Advance(time.Second)
 		if err := tt.Click(subtitle(a.game)); err != nil {
@@ -61,8 +60,8 @@ func TestShots(t *testing.T) {
 		}
 		shot(tt, "min-menu"+suffix)
 		tt.Key(0, ui.KeyEscape)
-		a.showStats = false
-		tt.SetSize(1000, 800)
+		a.showStats.Set(false)
+		tt.Resize(1000, 800)
 		tt.Frame()
 		tt.Advance(time.Second)
 
@@ -76,12 +75,12 @@ func TestShots(t *testing.T) {
 			}
 		}
 		a.showClue()
-		a.showStats = true
+		a.showStats.Set(true)
 		tt.Frame()
 		tt.Advance(time.Second)
 		shot(tt, "playing"+suffix)
 
-		a.showStats = false
+		a.showStats.Set(false)
 		a.giveUp()
 		tt.Frame()
 		tt.Advance(90 * time.Millisecond)
@@ -90,11 +89,11 @@ func TestShots(t *testing.T) {
 		shot(tt, "lost"+suffix)
 
 		// Part way through the drawer opening, the keys shrinking with it.
-		a.showStats = true
+		a.showStats.Set(true)
 		tt.Frame()
 		tt.Advance(120 * time.Millisecond)
 		shot(tt, "mid-drawer"+suffix)
-		a.showStats = false
+		a.showStats.Set(false)
 		tt.Frame()
 		tt.Advance(time.Second)
 
@@ -130,6 +129,7 @@ func TestShots(t *testing.T) {
 		}
 		a.game = banana
 		a.freshWord(nil)
+		a.publish()
 		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Key(0, ui.KeyA)
@@ -143,6 +143,7 @@ func TestShots(t *testing.T) {
 			t.Fatal(err)
 		}
 		a.game = short
+		a.publish()
 		tt.Frame()
 		for !a.game.IsMatchOver() {
 			for _, r := range a.game.Word() {
@@ -180,7 +181,8 @@ func TestGallowsFrames(t *testing.T) {
 	}
 	a := New(settings.Settings{}, Options{})
 	a.game = game.WithSeed(game.Insane, 7)
-	tt := ui.NewTester(a.View, 1000, 800)
+	a.publish()
+	tt := watched(t, a)
 	for i := range 3 {
 		tt.Key(0, ui.KeyA+ui.Key(wrongLetter(a.game)-'A'))
 		if i < 2 {
