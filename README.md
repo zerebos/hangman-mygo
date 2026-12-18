@@ -35,7 +35,9 @@ Pushing a tag such as `v0.2.0` builds the apps for Windows, macOS and Linux
 and uploads them to a draft release of that tag
 ([`.github/workflows/release.yml`](.github/workflows/release.yml)), which is
 published from the Releases page. The apps are not signed with a paid
-certificate, so macOS and Windows ask the player to confirm the first launch.
+certificate, so the player confirms the first launch: on Windows with
+**More info**, then **Run anyway**, and on macOS with **Open Anyway** in
+**System Settings › Privacy & Security**, after opening the app once.
 
 No system libraries are needed on any platform, and the sound works out of
 the box, unlike the gpui version, where sound was an opt-in cargo feature.
@@ -66,7 +68,7 @@ The browser version differs from the desktop one in a few ways:
 - On a phone or a tablet, the shortcut strip and the lines that name keys
   are left out, until a key on an attached keyboard is pressed.
 
-The first visit downloads about 3.5 MB.
+The first visit downloads about 4.3 MB.
 
 ## The interface
 

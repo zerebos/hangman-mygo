@@ -4,9 +4,10 @@
 # mygo.json's version needs no bump. A tag with a suffix, such as
 # v0.2.0-beta.1, makes a prerelease.
 #
-# The apps are not signed with a paid certificate: macOS asks the player to
-# confirm the first launch (right-click, Open), and Windows's SmartScreen asks
-# them to choose "Run anyway".
+# The apps are not signed with a paid certificate, so the player confirms the
+# first launch: on Windows with "More info", then "Run anyway", and on macOS
+# with "Open Anyway" in System Settings > Privacy & Security, after opening
+# the app once.
 name: Release
 
 on:
